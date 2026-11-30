@@ -146,7 +146,7 @@ describe("saved sessions", () => {
     expect(restored.sim.inFlight.map((token) => [token.goalOrdinal, token.goalSlot])).toEqual([[0, 0], [0, 1], [1, 0], [1, 1]]);
     restored.sim.step(1);
     expect(restored.goalsFor("starterSink")[0]).toMatchObject({ count: 5, delivered: 2 });
-    expect(restored.score).toBe(4);
+    expect(restored.score).toBe(2);
   });
 
   it.each([{ weight: 2, oldCount: 6, count: 5 }, { weight: 3, oldCount: 12, count: 10 }])(
@@ -169,6 +169,9 @@ describe("saved sessions", () => {
     expect(game.sim.fire("endlessLegacy")).toBe(true);
     const legacy = JSON.parse(JSON.stringify(game.snapshot()));
     delete legacy.goalCountingVersion;
+    legacy.score = 2 * weight;
+    legacy.statistics.events[0][1].deliveries.blue = 2 * weight;
+    legacy.statistics.minutes[0][1].blue = 2 * weight;
     legacy.goalDefinitions[0].count = oldCount;
     legacy.net.transitions.find((transition: { id: string }) => transition.id === "endlessLegacy").disabled = 3 * weight >= oldCount;
     legacy.delivered = [["endlessLegacy:blue", 2 * weight]];
@@ -181,6 +184,8 @@ describe("saved sessions", () => {
       delete token.goalSlot;
     });
     const restored = new Game(definition, () => 0, { snapshot: legacy });
+    expect(restored.score).toBe(2 * weight);
+    expect(restored.statistics.history(restored.sim.time, restored.sim.liveTokens()).at(-1)!.deliveries.blue).toBe(2 * weight);
     expect(restored.goalsFor("endlessLegacy")[0]).toMatchObject({ count, delivered: 2, done: false });
     expect(restored.sim.net.transitions.get("endlessLegacy")!.disabled).toBe(false);
     expect(restored.sim.inFlight.map((token) => [token.goalOrdinal, token.goalSlot])).toEqual(
@@ -195,7 +200,8 @@ describe("saved sessions", () => {
     expect(restored.sim.fire("endlessLegacy")).toBe(false);
     restored.sim.step(1);
     expect(restored.goalsFor("endlessLegacy")[0]).toMatchObject({ count, delivered: count, done: true });
-    expect(restored.score).toBe(count * weight);
+    expect(restored.score).toBe(2 * weight + count - 2);
+    expect(restored.statistics.deliveriesPerMinute(restored.sim.time)[0].deliveries.blue).toBe(2 * weight + count - 2);
   });
 
   it("migrates a partially arrived legacy firing without losing its remaining token's slot", () => {
@@ -218,7 +224,7 @@ describe("saved sessions", () => {
     expect(restored.sim.inFlight[0]).toMatchObject({ goalOrdinal: 0, goalSlot: 1 });
     restored.sim.step(1);
     expect(restored.goalsFor("starterSink")[0].delivered).toBe(1);
-    expect(restored.score).toBe(2);
+    expect(restored.score).toBe(1);
   });
 
   it("rejects an unsupported goal counting version", () => {

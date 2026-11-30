@@ -160,7 +160,7 @@ Completed goals are checked off and disappear.
 - The app opens survival mode using the endless map and progression, regardless of the URL hash.
   The level definitions and completion rules remain available for future tutorials or quizzes.
 - Each game owns its goal list and score, so spawned goals and deliveries do not leak across restarts.
-  The score increases by matching goal tokens on arrival, and resolving every current goal does not end the game.
+  The score increases by one per completed sink firing that delivers to a matching goal, and resolving every current goal does not end the game.
   The HUD displays this count as deliveries with colored boxes: blue initially, red at epoch 6, green at 40 and yellow at 100.
   Its score and endless-mode gain use fixed-width digits, so their labels and boxes shift only when the number of digits changes.
   Each box jumps when a delivery of its color increases the count, including simultaneous multicolor deliveries.
@@ -169,6 +169,7 @@ Completed goals are checked off and disappear.
 - Tapping the delivery count opens a statistics screen and pauses the run, restoring the previous pause state on close.
   At survival's end the result appears first and offers a button for statistics; closing statistics returns to the result.
   It plots cumulative scored deliveries by color, deliveries per minute, and deliveries alive at ten-second simulation-time samples.
+  Each scored firing contributes a total of one delivery, divided among its matching colors in proportion to their input token counts.
   The on-the-way plot shows live deliveries by color without cumulative creation-total curves.
   Alive counts include settled deliveries, output deliveries in flight, and all inputs of a firing until its outputs begin, without counting committed outputs early.
   Charts mark the time of endless continuation with a black vertical line, sink creation with small colored transition-shaped marks just below the plot, and sink starvation with larger overlapping colored crosses below those marks.
@@ -279,7 +280,7 @@ Composite and infinite sinks are not part of that supply guarantee.
 At epoch 350 and later, the selection weights are 5% quadruples, 10% yellow-green pairs, 10% blue-red pairs, and 75% ordinary single-color choices.
 
 Each colored input of a composite sink can be wired to the same place or to a separate place.
-All required colors are consumed atomically; each delivered token scores, and a finite sink leaves after its requested number of complete firings.
+All required colors are consumed atomically; each completed matching firing scores one delivery, and a finite sink leaves after its requested number of complete firings.
 Each remaining firing is shown as one group of mostly overlapping boxes, one for each required token in its required color.
 Infinite sinks show a colored group and an infinity marker in the required color or overlapping colors, keep accepting and scoring complete firings, and never resolve into powerup offers.
 They retain normal starvation, countdown, deadline-extension and life-loss rules; a starved milestone sink is not respawned.

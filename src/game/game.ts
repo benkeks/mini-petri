@@ -178,7 +178,7 @@ export class Game {
   complete = false;
   paused = false;
   completedAt?: number;
-  /** Goal tokens delivered during this endless run. */
+  /** Successful sink firings completed during this endless run. */
   score = 0;
   private survivalActive: boolean;
   private survivalBaseline?: { score: number; epoch: number };
@@ -377,8 +377,13 @@ export class Game {
         const count = total(scored);
         if (count > 0) {
           this.endlessProgress += 1;
-          this.score += count;
-          this.statistics.record("deliveries", e.time, scored);
+          this.score += 1;
+          const weights: Multiset = {};
+          for (const color of COLORS) {
+            const amount = scored[color];
+            if (amount) weights[color] = amount / count;
+          }
+          this.statistics.record("deliveries", e.time, weights);
           for (const listener of this.deliveryListeners) listener(scored);
         }
       }

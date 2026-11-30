@@ -12,7 +12,7 @@ Route colored deliveries from sources to matching goals (sinks).
 Circles hold box-shaped deliveries; bars are transitions; colored lines show which deliveries a connection moves.
 Dashed x-ray segments reveal connections hidden by unrelated nodes; focus a node to highlight its connections and their endpoints.
 Empty boxes beside a goal show what it still needs.
-Filled goals disappear, and your score counts matching deliveries; new sources, goals and colors appear as epochs advance.
+Filled goals disappear, and your score counts completed matching sink firings; new sources, goals and colors appear as epochs advance.
 
 **Tap a dark transition to fire it**, consuming its inputs and sending deliveries onward.
 Grey transitions are blocked: they need the right deliveries, connected ports and room at their destinations; sources and sinks fire automatically.

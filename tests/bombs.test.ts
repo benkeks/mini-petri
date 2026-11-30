@@ -136,7 +136,7 @@ describe("bombs", () => {
     expect(game.connect("starterSink", 0, "replacement")).toBe(true);
     expect(game.sim.fire("starterSink")).toBe(true);
     game.step(1);
-    expect(game.score).toBe(weight);
+    expect(game.score).toBe(1);
     expect(() => new Game(game.level, () => 0, { snapshot: JSON.parse(JSON.stringify(game.snapshot())) })).not.toThrow();
   });
 
@@ -203,7 +203,7 @@ describe("bombs", () => {
     expect(tokens.map((token) => [token.goalOrdinal, token.goalSlot])).toEqual([[0, 0], [0, 1]]);
     game.sim.step(1);
     expect(game.goalsFor("starterSink").map((goal) => goal.delivered)).toEqual([1, 1]);
-    expect(game.score).toBe(3);
+    expect(game.score).toBe(1);
   });
 
   it("releases outputs reserved by a firing whose destination is destroyed", () => {

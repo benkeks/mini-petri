@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Color } from "../src/core/multiset";
 import { Net } from "../src/core/net";
 import { Simulation } from "../src/core/simulation";
 import { ENDLESS_EPOCH_PROGRESS, Game } from "../src/game/game";
@@ -159,6 +160,43 @@ describe("statistics", () => {
     const restarted = new Game(level, Math.random, { survival: true });
     expect(restarted.statistics.history(0, restarted.sim.liveTokens())[0].deliveries).toEqual({});
   });
+
+  it.each([
+    { inputs: [{ color: "blue", weight: 3 }] },
+    { inputs: [{ color: "blue", weight: 1 }, { color: "red", weight: 1 }] },
+    { inputs: [{ color: "blue", weight: 2 }, { color: "red", weight: 1 }] },
+    { inputs: [{ color: "blue", weight: 1 }, { color: "red", weight: 1 }, { color: "green", weight: 1 }, { color: "yellow", weight: 1 }] },
+  ] satisfies { inputs: { color: Color; weight: number }[] }[])(
+    "splits one delivery by matching input weights and retains fractions across saves: $inputs", ({ inputs }) => {
+      const definition = structuredClone(endless);
+      definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
+      definition.goals = inputs.map(({ color }) => ({ sinkId: "starterSink", color, count: 5 }));
+      definition.net.arcs = definition.net.arcs.filter((arc) => arc.id !== "starterInput");
+      definition.net.arcs.push(...inputs.map(({ color, weight }) => ({
+        id: `input-${color}`, from: "starterDestination", to: "starterSink", color, count: weight,
+      })));
+      const tokens = inputs.flatMap(({ color, weight }) => Array<Color>(weight).fill(color));
+      let game = new Game(definition);
+      const deliver = () => {
+        game.sim.net.places.get("starterDestination")!.marking = [...tokens];
+        expect(game.sim.fire("starterSink")).toBe(true);
+        game.sim.step(1);
+      };
+      deliver();
+      expect(game.score).toBe(1);
+      game = new Game(definition, () => 0, { snapshot: JSON.parse(JSON.stringify(game.snapshot())) });
+      deliver();
+      expect(game.score).toBe(2);
+      const history = game.statistics.history(game.sim.time, game.sim.liveTokens()).at(-1)!.deliveries;
+      const minute = game.statistics.deliveriesPerMinute(game.sim.time)[0].deliveries;
+      for (const { color, weight } of inputs) {
+        expect(history[color]).toBeCloseTo(2 * weight / tokens.length);
+        expect(minute[color]).toBeCloseTo(2 * weight / tokens.length);
+      }
+      expect(Object.values(history).reduce((sum, value) => sum + value, 0)).toBeCloseTo(2);
+      expect(Object.values(minute).reduce((sum, value) => sum + value, 0)).toBeCloseTo(2);
+    },
+  );
 
   it("retains the exact deadline and all colors of a starved sink after its removal in endless mode", () => {
     const definition = structuredClone(endless);

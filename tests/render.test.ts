@@ -874,7 +874,7 @@ describe("grouped and infinite sink goals", () => {
     game.sim.step(1);
     view.update(0.25, viewport);
     expect(balancePositions(view, game, "starterSink", 7)).toHaveLength(2);
-    expect(game.score).toBe(2);
+    expect(game.score).toBe(1);
     expect(game.resolved.has("starterSink")).toBe(false);
     view.root.destroy({ children: true });
   });

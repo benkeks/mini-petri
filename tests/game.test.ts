@@ -247,9 +247,9 @@ describe("late endless progression", () => {
         place.marking.push(...colors);
         expect(game.sim.fire("starterSink")).toBe(true);
         expect(place.marking).toEqual([]);
-        expect(game.score).toBe((firing - 1) * colors.length);
+        expect(game.score).toBe(firing - 1);
         game.sim.step(1);
-        expect(game.score).toBe(firing * colors.length);
+        expect(game.score).toBe(firing);
       }
       expect(game.sim.fire("starterSink")).toBe(false);
       expect(game.resolved.has("starterSink")).toBe(true);
@@ -273,11 +273,11 @@ describe("late endless progression", () => {
       Array.from({ length: 5 }, (_, ordinal) => Array(weight).fill(ordinal)).flat());
     game.sim.step(1);
     expect(game.goalsFor("starterSink")[0]).toMatchObject({ count: 5, delivered: 5, done: true });
-    expect(game.score).toBe(5 * weight);
+    expect(game.score).toBe(5);
     expect(place.marking).toHaveLength(weight);
   });
 
-  it("counts one firing per color while scoring every matching token in a weighted multicolor sink", () => {
+  it("counts one delivery for a weighted multicolor firing", () => {
     const definition = structuredClone(endless);
     definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
     definition.net.arcs.find((arc) => arc.id === "starterInput")!.count = 2;
@@ -291,7 +291,7 @@ describe("late endless progression", () => {
     game.sim.step(1);
     expect(game.goalsFor("starterSink").map((goal) => goal.delivered)).toEqual([1, 1]);
     expect(deliveries).toHaveBeenCalledWith({ blue: 2, red: 1 });
-    expect(game.score).toBe(3);
+    expect(game.score).toBe(1);
     expect(game.snapshot().endlessProgress).toBe(1);
     expect(game.resolved.has("starterSink")).toBe(false);
   });
@@ -346,7 +346,7 @@ describe("late endless progression", () => {
     expect(game.endangeredSinks()).toEqual([]);
     expect(game["countdowns"].get("starterSink")!.deadline).toBeCloseTo(190 + 200 / 230 + 150);
     game.sim.step(20);
-    expect(game.score).toBe(2);
+    expect(game.score).toBe(1);
     expect(game["countdowns"].get("starterSink")!.deadline).toBeCloseTo(360);
     game.sim.step(149);
     expect(game.failed.get("starterSink")).toBeCloseTo(360);
@@ -727,13 +727,16 @@ describe("goal sinks", () => {
       game.onDeliveries(deliveries);
       expect(game.sim.fire("sink")).toBe(true);
       run(game, 0.5);
-      expect(game.score).toBe(3);
+      expect(game.score).toBe(1);
       expect(deliveries).toHaveBeenLastCalledWith({ blue: 2, red: 1 });
       expect(game.sim.fire("sink")).toBe(true);
       run(game, 0.5);
-      expect(game.score).toBe(4);
+      expect(game.score).toBe(2);
       expect(deliveries).toHaveBeenLastCalledWith({ red: 1 });
       expect(deliveries).toHaveBeenCalledTimes(2);
+      const totals = game.statistics.history(game.sim.time, game.sim.liveTokens()).at(-1)!.deliveries;
+      expect(totals.blue).toBeCloseTo(2 / 3);
+      expect(totals.red).toBeCloseTo(4 / 3);
     });
 
     function pausedGame(random = () => 0): Game {
@@ -941,7 +944,7 @@ describe("goal sinks", () => {
       expect(game.snapshot().endlessProgress).toBeCloseTo(59.5);
       game.step(0);
       expect(game.epoch).toBe(0);
-      expect(game.score).toBe(colors.length * weight);
+      expect(game.score).toBe(1);
       expect(game.sim.fire("sink")).toBe(true);
       game.sim.step(0.5);
       game.step(0);
@@ -993,7 +996,7 @@ describe("goal sinks", () => {
         game.sim.net.addPlace({ id: "weightedInput", x: sink.x - 100, y: sink.y, capacity: 7, marking: Array(7).fill("blue") });
         expect(game.connect(sink.id, 0, "weightedInput")).toBe(true);
         game.step(3);
-        expect(game.score).toBe(6);
+        expect(game.score).toBe(6 / expected[3]);
         expect(game.sim.net.places.get("weightedInput")!.marking).toEqual(["blue"]);
       }
     });

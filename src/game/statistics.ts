@@ -6,6 +6,7 @@ export type CreationKind = "sources" | "built";
 type EventKind = CreationKind | "deliveries";
 
 interface Counts {
+  /** Fractional delivery shares by color; their sum is the number of scored firings. */
   deliveries: Multiset;
   sources: Multiset;
   built: Multiset;

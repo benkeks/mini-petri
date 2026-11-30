@@ -583,7 +583,7 @@ describe("epoch overview", () => {
     const percent = (n: number) => Math.round(n * 100);
     const section = design.split("## Epoch progression")[1]?.split("### Powerup unlocks")[0];
     expect(section).toBeDefined();
-    expect(section).toContain(`Private progress gains 1 unit per simulation second, ${EMISSION_PROGRESS} per emitted source token, and 1 per completed sink delivery.`);
+    expect(section).toContain(`Private progress gains ${EMISSION_PROGRESS} units per emitted source token and 1 per completed sink delivery, in addition to time-based progress.`);
     expect(section).toContain(`Every ${ENDLESS_EPOCH_PROGRESS} units creates one new goal epoch`);
     const rows = section!.split("\n").filter((line) => /^\| (?:\d|Exactly \d)/.test(line));
     expect(rows).toEqual([
@@ -646,12 +646,12 @@ describe("goal sinks", () => {
       expect(deliveries).not.toHaveBeenCalled();
       run(game, 0.5);
       expect(game.score).toBe(1);
-      expect(game.snapshot().endlessProgress - game.sim.time).toBeCloseTo(1);
+      expect(game.snapshot().endlessProgress - game.sim.time * 6).toBeCloseTo(1);
       expect(deliveries).toHaveBeenLastCalledWith({ red: 1 });
       expect(game.sim.fire("sink")).toBe(true);
       run(game, 0.5);
       expect(game.score).toBe(1);
-      expect(game.snapshot().endlessProgress - game.sim.time).toBeCloseTo(1);
+      expect(game.snapshot().endlessProgress - game.sim.time * 6).toBeCloseTo(1);
       expect(deliveries).toHaveBeenCalledTimes(1);
       expect(game.sim.fire("sink")).toBe(true);
       expect(game.score).toBe(1);
@@ -745,7 +745,7 @@ describe("goal sinks", () => {
       expect(new Game(endless).score).toBe(0);
     });
 
-    it("spawns an epoch for ten emitted tokens, sixty seconds, or a proportional mixture", () => {
+    it("spawns an epoch for ten emitted tokens, ten seconds with one sink, or a proportional mixture", () => {
       const emitted = pausedGame();
       for (let i = 0; i < 9; i++) expect(emitted.sim.fire("starterSource")).toBe(true);
       emitted.step(0);
@@ -757,15 +757,15 @@ describe("goal sinks", () => {
 
       const mixed = pausedGame();
       for (let i = 0; i < 3; i++) expect(mixed.sim.fire("starterSource")).toBe(true);
-      mixed.step(41.9);
+      mixed.step(6.99);
       expect(mixed.goals()).toHaveLength(1);
-      mixed.step(0.2);
+      mixed.step(0.02);
       expect(mixed.goals()).toHaveLength(2);
 
       const timed = pausedGame();
-      timed.step(59.9);
+      timed.step(9.99);
       expect(timed.goals()).toHaveLength(1);
-      timed.step(0.2);
+      timed.step(0.02);
       expect(timed.goals()).toHaveLength(2);
 
       const multiple = structuredClone(endless);
@@ -790,7 +790,34 @@ describe("goal sinks", () => {
       expect(game.epoch).toBe(1);
       expect(game.snapshot().endlessProgress).toBeCloseTo(0);
       game.step(1);
+      expect(game.snapshot().endlessProgress).toBeCloseTo(6);
+    });
+
+    it("counts distinct open sinks and changes rates as their demand is committed", () => {
+      const definition = structuredClone(endless);
+      definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
+      definition.goals = [
+        { sinkId: "starterSink", color: "blue", count: 1 },
+        { sinkId: "starterSink", color: "red", count: 1 },
+        { sinkId: "secondSink", color: "green", count: 1 },
+      ];
+      definition.net.transitions.push({ id: "secondSink", x: 1000, y: 600, kind: "sink" });
+      definition.net.arcs.push(
+        { id: "redInput", from: "starterDestination", to: "starterSink", color: "red" },
+        { id: "greenInput", from: "starterDestination", to: "secondSink", color: "green" },
+      );
+      const game = new Game(definition, () => 0);
+      const place = game.sim.net.places.get("starterDestination")!;
+      game.step(1);
       expect(game.snapshot().endlessProgress).toBeCloseTo(1);
+      place.marking.push("green");
+      expect(game.sim.fire("secondSink")).toBe(true);
+      game.step(0.1);
+      expect(game.snapshot().endlessProgress).toBeCloseTo(1.6);
+      place.marking.push("blue", "red");
+      expect(game.sim.fire("starterSink")).toBe(true);
+      game.step(0.1);
+      expect(game.snapshot().endlessProgress).toBeCloseTo(3.1);
     });
 
     it("accelerates once demand is committed, stays accelerated after arrival, and respects pause", () => {
@@ -833,7 +860,7 @@ describe("goal sinks", () => {
           expect(game.sim.fire("starterSink")).toBe(true);
         }
         game.step(0.1);
-        expect(game.snapshot().endlessProgress).toBeCloseTo(kind === "failed" || kind === "ghost" ? 1.5 : 0.1);
+        expect(game.snapshot().endlessProgress).toBeCloseTo(kind === "failed" || kind === "ghost" ? 1.5 : 0.6);
       },
     );
 
@@ -854,7 +881,7 @@ describe("goal sinks", () => {
           arcs: colors.map((color) => ({ id: color, from: "p", to: "sink", color, count: weight })),
         },
       }, () => 0);
-      game.step(58.5);
+      game.step(9.75);
       expect(game.sim.fire("sink")).toBe(true);
       expect(game.snapshot().endlessProgress).toBeCloseTo(58.5);
       game.sim.step(0.5);
@@ -921,7 +948,7 @@ describe("goal sinks", () => {
     it("creates five blue epochs before red pairs, with nearby, well-spaced nodes", () => {
       const game = pausedGame(() => 0.9);
       for (let epoch = 1; epoch <= 7; epoch++) {
-        game.step(epoch * 60 - game.sim.time - 0.1);
+        game["endlessProgress"] = 59.9;
         const before = game.sim.net.liveNodes().map((node) => ({ ...node }));
         const beforeIds = new Set(before.map((node) => node.id));
         game.step(0.2);
@@ -1202,11 +1229,11 @@ describe("goal sinks", () => {
 
     it("resets a red source's full inactivity timer on emission", () => {
       const game = pausedGame();
-      game.step(360.1);
+      for (let i = 0; i < 6; i++) advanceEpoch(game);
       const { source, sink } = redPair(game);
       connectPair(game, source, sink);
       source.autoInterval = undefined;
-      game.step(239.8);
+      game.step(238.8);
       expect(game.countdownProgress(source.id)).toBeUndefined();
       game.step(0.2);
       expect(game.countdownProgress(source.id)).toBeGreaterThan(0.99);
@@ -1226,7 +1253,7 @@ describe("goal sinks", () => {
 
     it("expires an idle source before an automatic emission at its deadline", () => {
       const game = pausedGame();
-      game.step(360);
+      for (let i = 0; i < 6; i++) advanceEpoch(game);
       const { source, sink } = redPair(game);
       connectPair(game, source, sink);
       source.autoInterval = 300;

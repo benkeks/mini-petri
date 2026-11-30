@@ -460,7 +460,7 @@ describe("controller", () => {
   it("clears a selected loose end when its goal times out", () => {
     const game = new Game(endless, () => 0);
     game.sim.net.transitions.get("starterSource")!.autoInterval = undefined;
-    game.step(60.1);
+    game.step(10.1);
     const sink = [...game.sim.net.transitions.values()].find((t) => t.kind === "sink" && t.open?.length)!;
     const { controller, view, tap } = setup(game);
     tap({ kind: "port", tid: sink.id, index: 0 });

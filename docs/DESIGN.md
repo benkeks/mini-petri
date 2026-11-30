@@ -228,8 +228,9 @@ Completed goals are checked off and disappear.
 ## Epoch progression
 
 The initial sink exists before the first epoch.
-Private progress gains 1 unit per simulation second, 6 per emitted source token, and 1 per completed sink delivery.
-Time-based progress rises to 15 units per simulation second when no live, non-failed sink has demand left to reserve, returning to 1 as soon as new demand appears.
+Private progress gains 6 units per emitted source token and 1 per completed sink delivery, in addition to time-based progress.
+Time-based progress is 15 units per simulation second with no sinks with open demand, 6 with one, and 1 with two or more.
+Count distinct live, non-ghost, non-failed, non-resolved sinks with demand left to reserve; a multicolor sink counts once.
 Already committed deliveries cover demand even while travelling; infinite sinks always have open demand.
 A sink firing counts as one delivery for epoch progress regardless of how many tokens or colors it consumes; unmatched or failed deliveries do not contribute.
 Every 60 units creates one new goal epoch; if placement fails, it retries rather than advancing.

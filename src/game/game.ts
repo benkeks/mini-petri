@@ -1260,12 +1260,16 @@ export class Game {
   private advance(dt: number): void {
     this.updateBombs();
     if (this.level.mode === "endless") {
-      const openDemand = this.goalDefinitions.some((goal) => {
+      const openSinks = new Set<string>();
+      for (const goal of this.goalDefinitions) {
         const sink = this.sim.net.transitions.get(goal.sinkId);
-        return sink?.kind === "sink" && !sink.ghost && !this.failed.has(sink.id) && !this.resolved.has(sink.id)
-          && (this.reserved.get(deliveryKey(sink.id, goal.color)) ?? 0) < goal.count;
-      });
-      this.endlessProgress += dt * (openDemand ? 1 : 15);
+        if (sink?.kind === "sink" && !sink.ghost && !this.failed.has(sink.id) && !this.resolved.has(sink.id)
+          && (this.reserved.get(deliveryKey(sink.id, goal.color)) ?? 0) < goal.count) {
+          openSinks.add(sink.id);
+          if (openSinks.size === 2) break;
+        }
+      }
+      this.endlessProgress += dt * (openSinks.size === 0 ? 15 : openSinks.size === 1 ? 6 : 1);
     }
     this.sim.step(dt);
     this.updateBombs();

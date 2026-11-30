@@ -809,15 +809,27 @@ describe("goal sinks", () => {
       const game = new Game(definition, () => 0);
       const place = game.sim.net.places.get("starterDestination")!;
       game.step(1);
-      expect(game.snapshot().endlessProgress).toBeCloseTo(1);
+      expect(game.snapshot().endlessProgress).toBeCloseTo(2);
       place.marking.push("green");
       expect(game.sim.fire("secondSink")).toBe(true);
       game.step(0.1);
-      expect(game.snapshot().endlessProgress).toBeCloseTo(1.6);
+      expect(game.snapshot().endlessProgress).toBeCloseTo(2.6);
       place.marking.push("blue", "red");
       expect(game.sim.fire("starterSink")).toBe(true);
       game.step(0.1);
-      expect(game.snapshot().endlessProgress).toBeCloseTo(3.1);
+      expect(game.snapshot().endlessProgress).toBeCloseTo(4.1);
+    });
+
+    it("uses one progress per second with three distinct open sinks", () => {
+      const definition = structuredClone(endless);
+      definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
+      for (let i = 0; i < 2; i++) {
+        definition.net.transitions.push({ id: `extra${i}`, x: 900, y: 200 + i * 100, kind: "sink" });
+        definition.goals.push({ sinkId: `extra${i}`, color: "blue", count: 5 });
+      }
+      const game = new Game(definition);
+      game.step(1);
+      expect(game.snapshot().endlessProgress).toBeCloseTo(1);
     });
 
     it("accelerates once demand is committed, stays accelerated after arrival, and respects pause", () => {
@@ -1003,7 +1015,7 @@ describe("goal sinks", () => {
           seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
           return seed / 2 ** 32;
         });
-        game.step(360.1);
+        for (let epoch = 0; epoch < 6; epoch++) advanceEpoch(game);
         const { source, sink } = redPair(game);
         const middle = { x: (source.x + sink.x) / 2, y: (source.y + sink.y) / 2 };
         expect(game.placementIssue("place", middle.x, middle.y)).toBeUndefined();

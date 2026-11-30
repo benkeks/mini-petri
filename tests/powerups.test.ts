@@ -25,6 +25,7 @@ function setup(count = 1) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 2 ** 32;
   });
+  game["inventory"].set("blueToGreen", 0);
   const finish = (index: number) => {
     game.sim.net.places.get("starterDestination")!.marking.push("blue");
     expect(game.sim.fire(`goal${index}`)).toBe(true);
@@ -50,6 +51,96 @@ function setup(count = 1) {
 }
 
 describe("sink rewards", () => {
+  function greenDemandGame(random = () => 0) {
+    const level = structuredClone(endless);
+    level.net.transitions.push({ id: "greenSink", x: 1000, y: 600, kind: "sink" });
+    level.goals.push({ sinkId: "greenSink", color: "green", count: 5 });
+    return new Game(level, random, { survival: true });
+  }
+
+  it("guarantees blue-to-green on every new offer until collected, even before its unlock", () => {
+    const game = greenDemandGame();
+    for (let i = 0; i < 3; i++) game["spawnOffer"]({ x: i * 100, y: 0 }, 0);
+    for (const offer of game.offers.values()) {
+      expect(offer.choices.map((choice) => choice.id)).toEqual(["blueToGreen", "coins5"]);
+    }
+    const first = [...game.offers.values()][0];
+    expect(game.collectOffer(first.id, 1)).toBe(true);
+    game["spawnOffer"]({ x: 400, y: 0 }, 0);
+    expect([...game.offers.values()].at(-1)!.choices[0].id).toBe("blueToGreen");
+    const second = [...game.offers.values()][0];
+    expect(game.collectOffer(second.id, 0)).toBe(true);
+    expect(game.powerupStock("blueToGreen")).toBe(1);
+    game["spawnOffer"]({ x: 500, y: 0 }, 0);
+    expect([...game.offers.values()].at(-1)!.choices.map((choice) => choice.id)).toEqual(["coins5", "auto"]);
+    expect([...game.offers.values()][0].choices[0].id).toBe("blueToGreen");
+  });
+
+  it("keeps the guarantee satisfied after the kit is built, deleted, and saved", () => {
+    const game = greenDemandGame();
+    game["spawnOffer"]({ x: 0, y: 0 }, 0);
+    const offer = [...game.offers.values()][0];
+    expect(game.collectOffer(offer.id, 0)).toBe(true);
+    const kit = game.availableKits().find((item) => item.id === "blueToGreen")!;
+    const transition = game.buildTransition(kit, 600, 200);
+    expect(transition).toBeDefined();
+    expect(game.powerupStock("blueToGreen")).toBe(0);
+    expect(game.remove(transition!)).toBe(true);
+    const restored = new Game(game.level, () => 0, { snapshot: JSON.parse(JSON.stringify(game.snapshot())) });
+    restored["spawnOffer"]({ x: 0, y: 0 }, restored.sim.time);
+    expect([...restored.offers.values()].at(-1)!.choices.map((choice) => choice.id)).toEqual(["coins5", "auto"]);
+  });
+
+  it("keeps the guarantee satisfied after converting a transition with the kit", () => {
+    const game = greenDemandGame();
+    game["spawnOffer"]({ x: 0, y: 0 }, 0);
+    expect(game.collectOffer([...game.offers.values()][0].id, 0)).toBe(true);
+    const kit = game.availableKits().find((item) => item.id === "blueToGreen")!;
+    expect(game.convertTransition("starterRelay", kit)).toBe(true);
+    expect(game.powerupStock("blueToGreen")).toBe(0);
+    game["spawnOffer"]({ x: 0, y: 0 }, 0);
+    expect([...game.offers.values()][0].choices.map((choice) => choice.id)).toEqual(["coins5", "auto"]);
+  });
+
+  it.each([undefined, 0, 1])("restores prior collection from existing inventory entry %s", (stock) => {
+    const game = greenDemandGame();
+    if (stock !== undefined) game["inventory"].set("blueToGreen", stock);
+    const restored = new Game(game.level, () => 0, { snapshot: JSON.parse(JSON.stringify(game.snapshot())) });
+    restored["spawnOffer"]({ x: 0, y: 0 }, 0);
+    expect([...restored.offers.values()][0].choices[0].id).toBe(stock === undefined ? "blueToGreen" : "coins5");
+  });
+
+  it("recognizes green among a multicolor sink's goals while deliveries are committed", () => {
+    const game = greenDemandGame();
+    game["goalDefinitions"].push({ sinkId: "greenSink", color: "red", count: 1 });
+    game.sim.net.addArc({ id: "greenInput", from: "starterDestination", to: "greenSink", color: "green", count: 5 });
+    game.sim.net.places.get("starterDestination")!.marking.push("green", "green", "green", "green", "green");
+    expect(game.sim.fire("greenSink")).toBe(true);
+    expect(game["reserved"].get("greenSink:green")).toBe(5);
+    game["spawnOffer"]({ x: 0, y: 0 }, 0);
+    expect([...game.offers.values()][0].choices[0].id).toBe("blueToGreen");
+  });
+
+  it.each(["failed", "resolved", "ghost", "missing"] as const)(
+    "does not guarantee a kit for a %s green sink", (status) => {
+      const game = greenDemandGame();
+      if (status === "failed") game.failed.set("greenSink", 0);
+      if (status === "resolved") game.resolved.set("greenSink", 0);
+      if (status === "ghost") game.sim.net.ghostTransition("greenSink");
+      if (status === "missing") game.sim.removeTransition("greenSink");
+      game["spawnOffer"]({ x: 0, y: 0 }, 0);
+      expect([...game.offers.values()][0].choices.map((choice) => choice.id)).toEqual(["coins5", "auto"]);
+    },
+  );
+
+  it("keeps survival heart offers possible alongside the guaranteed kit", () => {
+    const game = greenDemandGame();
+    game["endlessEpoch"] = 50;
+    game["lifeBalance"] = 9;
+    game["spawnOffer"]({ x: 0, y: 0 }, 0);
+    expect([...game.offers.values()][0].choices.map((choice) => choice.id)).toEqual(["blueToGreen", "life"]);
+  });
+
   it.each([
     [49, 1, 0, false], [50, 0, 0, false],
     [50, 1, 0.019, true], [50, 1, 0.02, false],

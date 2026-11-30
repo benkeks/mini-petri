@@ -673,7 +673,17 @@ export class Game {
       while (index < eligible.length - 1 && roll >= weights[index]) roll -= weights[index++];
       return eligible.splice(index, 1)[0];
     };
-    const first = draw();
+    const needsGreenKit = !this.inventory.has("blueToGreen") && this.goalDefinitions.some((goal) => {
+      if (goal.color !== "green") return false;
+      const sink = this.sim.net.transitions.get(goal.sinkId);
+      return sink?.kind === "sink" && !sink.ghost && !this.failed.has(sink.id) && !this.resolved.has(sink.id);
+    });
+    const greenKit = needsGreenKit ? POWERUPS.find((powerup) => powerup.id === "blueToGreen")! : undefined;
+    if (greenKit) {
+      const index = eligible.indexOf(greenKit);
+      if (index !== -1) eligible.splice(index, 1);
+    }
+    const first = greenKit ?? draw();
     let second = draw();
     const life = POWERUPS.find((powerup) => powerup.kind === "life")!;
     if (this.survival && this.lives < MAX_LIVES && this.epoch >= life.afterEpoch
@@ -1266,10 +1276,10 @@ export class Game {
         if (sink?.kind === "sink" && !sink.ghost && !this.failed.has(sink.id) && !this.resolved.has(sink.id)
           && (this.reserved.get(deliveryKey(sink.id, goal.color)) ?? 0) < goal.count) {
           openSinks.add(sink.id);
-          if (openSinks.size === 2) break;
+          if (openSinks.size === 3) break;
         }
       }
-      this.endlessProgress += dt * (openSinks.size === 0 ? 15 : openSinks.size === 1 ? 6 : 1);
+      this.endlessProgress += dt * (openSinks.size === 0 ? 15 : openSinks.size === 1 ? 6 : openSinks.size === 2 ? 2 : 1);
     }
     this.sim.step(dt);
     this.updateBombs();

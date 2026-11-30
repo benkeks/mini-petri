@@ -229,7 +229,7 @@ Completed goals are checked off and disappear.
 
 The initial sink exists before the first epoch.
 Private progress gains 6 units per emitted source token and 1 per completed sink delivery, in addition to time-based progress.
-Time-based progress is 15 units per simulation second with no sinks with open demand, 6 with one, and 1 with two or more.
+Time-based progress is 15 units per simulation second with no sinks with open demand, 6 with one, 2 with two, and 1 with three or more.
 Count distinct live, non-ghost, non-failed, non-resolved sinks with demand left to reserve; a multicolor sink counts once.
 Already committed deliveries cover demand even while travelling; infinite sinks always have open demand.
 A sink firing counts as one delivery for epoch progress regardless of how many tokens or colors it consumes; unmatched or failed deliveries do not contribute.
@@ -297,6 +297,9 @@ At 50 coins or more, ordinary non-heart rewards have equal base weights; surviva
 From epoch 500, bombs have base selection weight 0.33, making them occasional offers.
 Each transition kit's weight is multiplied by 0.66 when more than 7 copies are stocked, again above 15, and again above 25, giving weights of 1, 0.66, 0.4356 or 0.287496.
 Only unused inventory counts; coins and place/time upgrades are never penalized for stock.
+While a live, non-failed, non-resolved green sink exists and the blue→green kit has never been collected, every new offer includes that kit, even before its normal unlock.
+The other choice remains weighted normally and may still be a survival heart; seeing or declining a kit does not count as collecting it.
+The inventory retains a zero-count entry after a kit is spent, preserving collection history in existing saves.
 At completed epoch 250, red→blue+green replaces red→green in new offers, retaining the 5-coin build price.
 At completed epoch 300, 50-coin rewards replace 10-coin rewards in new offers.
 Previously owned kits and already spawned offers remain unchanged.

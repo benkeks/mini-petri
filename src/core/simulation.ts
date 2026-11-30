@@ -23,6 +23,8 @@ export interface InFlightToken {
   sourceSupplyBefore?: number;
   /** The matching sink goal's absolute delivery ordinal, assigned by the game. */
   goalOrdinal?: number;
+  /** Position among same-colored tokens in that goal's firing. */
+  goalSlot?: number;
 }
 
 /** The concrete tokens one firing moves along each of its arcs. */

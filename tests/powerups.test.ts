@@ -112,11 +112,12 @@ describe("sink rewards", () => {
 
   it("recognizes green among a multicolor sink's goals while deliveries are committed", () => {
     const game = greenDemandGame();
+    game["goalDefinitions"].find((goal) => goal.sinkId === "greenSink")!.count = 1;
     game["goalDefinitions"].push({ sinkId: "greenSink", color: "red", count: 1 });
     game.sim.net.addArc({ id: "greenInput", from: "starterDestination", to: "greenSink", color: "green", count: 5 });
     game.sim.net.places.get("starterDestination")!.marking.push("green", "green", "green", "green", "green");
     expect(game.sim.fire("greenSink")).toBe(true);
-    expect(game["reserved"].get("greenSink:green")).toBe(5);
+    expect(game["reserved"].get("greenSink:green")).toBe(1);
     game["spawnOffer"]({ x: 0, y: 0 }, 0);
     expect([...game.offers.values()][0].choices[0].id).toBe("blueToGreen");
   });

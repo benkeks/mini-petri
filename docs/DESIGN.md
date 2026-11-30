@@ -13,12 +13,12 @@ The [README](../README.md) gives a quick introduction; the [development notes](D
 | colored boxes | colored tokens, called deliveries in the game; the boxes in a place are its marking |
 | tapping a bar | firing an enabled transition |
 | colored bars that fill up | source transitions firing on a timer |
-| goals | sink transitions with a target number of tokens to consume |
+| goals | sink transitions with a target number of matching firings |
 | room in a circle | place capacity |
 | boxes behind a source | a bounded number of firings |
 | building, connecting and removing | editing the net's structure while it runs |
 
-Empty boxes beside a goal show the tokens it still needs; each matching arrival removes a box.
+Groups of empty boxes beside a goal show the tokens needed for each remaining firing; a completed matching firing removes a group.
 Completed goals are checked off and disappear.
 
 ## Net model
@@ -150,8 +150,8 @@ Completed goals are checked off and disappear.
 
 ## Goals
 - A goal is `{ sinkId, color, count }`.
-  Delivery counts when a consumed token *arrives* at the sink.
-- Consumed colors are reserved at firing time; once a sink's goals are fully reserved it is disabled, so it never over-consumes.
+  Its count is the number of matching firings, not the number of tokens, and a firing counts once all its consumed tokens arrive at the sink.
+- Consumed colors reserve one firing per matching goal at firing time; once a sink's goals are fully reserved it is disabled, so it never over-consumes.
   Wrong-colored tokens taken through an any-arc are wasted.
 - A sink whose goals are met is marked resolved, shown with a check mark, and removed from the net (with its arcs) after `RESOLVED_LINGER` (1.2 s).
   Tutorial levels complete when all goal sinks are resolved; `Game.step` and `playerFire` then do nothing (the game is frozen behind the win popup).
@@ -271,15 +271,16 @@ Milestone infinite sinks take the first ordinary spawn slot of their exact epoch
 | 1750 onward | Every epoch creates 3 sinks. |
 | Exactly 2000 | The starting blue source becomes finite with 50 remaining firings and shows a warning until exhausted. Its original position remains the spawn anchor after it disappears. |
 
-Before epoch 125, blue sinks with multi-token inputs require 6 tokens in total and other blue sinks require 5; from 125 these become 12 and 10 respectively.
-Each target remains divisible by its input weight.
+Before epoch 125, blue sinks require 5 firings; from epoch 125 they require 10.
+Each firing consumes the number of tokens specified by its input weight, so a two-token input with 5 demand consumes 10 tokens in total.
+When loading older saves, active weighted blue sinks and their in-flight reservations are converted from token counts to firing counts; already awarded scores remain unchanged.
 Through epoch 624, ordinary red counts are adjusted so cumulative paired source supply covers ordinary red sink demand, including alternating source-free red sinks.
 Composite and infinite sinks are not part of that supply guarantee.
 At epoch 350 and later, the selection weights are 5% quadruples, 10% yellow-green pairs, 10% blue-red pairs, and 75% ordinary single-color choices.
 
 Each colored input of a composite sink can be wired to the same place or to a separate place.
 All required colors are consumed atomically; each delivered token scores, and a finite sink leaves after its requested number of complete firings.
-Each remaining pair or quadruple is shown as one group of mostly overlapping boxes in its required colors.
+Each remaining firing is shown as one group of mostly overlapping boxes, one for each required token in its required color.
 Infinite sinks show a colored group and an infinity marker in the required color or overlapping colors, keep accepting and scoring complete firings, and never resolve into powerup offers.
 They retain normal starvation, countdown, deadline-extension and life-loss rules; a starved milestone sink is not respawned.
 Any sink containing yellow uses double grace and countdown.

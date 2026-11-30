@@ -1277,18 +1277,32 @@ export class NetView {
     }
     const infinite = goals.some((goal) => !Number.isFinite(goal.count));
     const remaining = goals.map((goal) => this.game.remainingGoalOrdinals(goal));
+    const inputs = [
+      ...this.game.sim.net.inputs(n.t.id),
+      ...(n.t.open ?? []).filter((port) => port.dir === "in"),
+    ];
+    const weights = goals.map((goal) => Math.max(1, inputs
+      .filter((input) => !input.color || input.color === goal.color)
+      .reduce((sum, input) => sum + arcCount(input), 0)));
+    const groupSize = weights.reduce((sum, weight) => sum + weight, 0);
     const wanted: BalanceToken[] = [];
-    if (goals.length > 1 || infinite) {
+    if (groupSize > 1 || infinite) {
       const count = infinite ? 1 : Math.max(0, ...remaining.map((ordinals) => ordinals.length));
       for (let i = 0; i < count; i++) {
+        let groupIndex = 0;
+        const columns = groupSize <= 2 ? groupSize : Math.ceil(Math.sqrt(groupSize));
+        const rows = Math.ceil(groupSize / columns);
         goals.forEach((goal, index) => {
-          if (!infinite && i >= remaining[index].length) return;
-          wanted.push({
-            key: infinite ? `infinite:${index}` : `${index}:${remaining[index][i]}`,
-            color: TOKEN_COLORS[goal.color], group: i,
-            offset: goals.length === 1 ? { x: 0, y: 0 }
-              : { x: ((index % 2) - 0.5) * 5, y: goals.length > 2 ? (Math.floor(index / 2) - 0.5) * 5 : 0 },
-          });
+          for (let slot = 0; slot < weights[index]; slot++, groupIndex++) {
+            if (!infinite && i >= remaining[index].length) continue;
+            const key = infinite ? `infinite:${index}` : `${index}:${remaining[index][i]}`;
+            wanted.push({
+              key: slot ? `${key}:${slot}` : key,
+              color: TOKEN_COLORS[goal.color], group: i,
+              offset: { x: ((groupIndex % columns) - (columns - 1) / 2) * 5,
+                y: (Math.floor(groupIndex / columns) - (rows - 1) / 2) * 5 },
+            });
+          }
         });
       }
     } else {
@@ -1374,7 +1388,8 @@ export class NetView {
         const goals = this.game.goalsFor(transition.id);
         const index = goals.findIndex((goal) => goal.color === tok.color);
         if (index >= 0) {
-          const key = Number.isFinite(goals[index].count) ? `${index}:${tok.goalOrdinal}` : `infinite:${index}`;
+          const base = Number.isFinite(goals[index].count) ? `${index}:${tok.goalOrdinal}` : `infinite:${index}`;
+          const key = tok.goalSlot ? `${base}:${tok.goalSlot}` : base;
           const local = node.balance.get(key)?.position;
           if (local) endpoint = { x: node.container.x + local.x * node.container.scale.x, y: node.container.y + local.y * node.container.scale.y };
         }

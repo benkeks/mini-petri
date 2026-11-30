@@ -810,11 +810,11 @@ describe("endpoint token layouts", () => {
 
 describe("grouped and infinite sink goals", () => {
   const groups: Color[][] = [["blue", "red"], ["yellow", "green"], ["blue", "red", "green", "yellow"]];
-  function setup(colors: Color[], count: number, portrait: boolean) {
+  function setup(colors: Color[], count: number, portrait: boolean, weight = 1) {
     const definition = structuredClone(endless);
     definition.goals = colors.map((color) => ({ sinkId: "starterSink", color, count }));
     definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
-    definition.net.transitions.find((transition) => transition.id === "starterSink")!.open = colors.map((color) => ({ dir: "in", color }));
+    definition.net.transitions.find((transition) => transition.id === "starterSink")!.open = colors.map((color) => ({ dir: "in", color, count: weight }));
     definition.net.arcs = definition.net.arcs.filter((arc) => arc.id !== "starterInput");
     const game = new Game(definition);
     for (let i = 0; i < colors.length; i++) game.connect("starterSink", 0, "starterDestination");
@@ -824,6 +824,60 @@ describe("grouped and infinite sink goals", () => {
     view.update(0, viewport);
     return { game, view, viewport };
   }
+
+  it.each([2, 3].flatMap((weight) => [false, true].map((portrait) => ({ weight, portrait }))))(
+    "renders five groups of $weight blue boxes and targets each token, portrait=$portrait",
+    ({ weight, portrait }) => {
+      const { game, view, viewport } = setup(["blue"], 5, portrait, weight);
+      const positions = balancePositions(view, game, "starterSink", 7);
+      expect(positions).toHaveLength(5 * weight);
+      for (let group = 0; group < 5; group++) {
+        const boxes = positions.slice(group * weight, (group + 1) * weight);
+        for (const [x, y] of boxes.slice(1)) {
+          expect(Math.hypot(x - boxes[0][0], y - boxes[0][1])).toBeLessThan(8);
+          expect(Math.hypot(x - boxes[0][0], y - boxes[0][1])).toBeGreaterThan(0);
+        }
+      }
+      game.sim.net.places.get("starterDestination")!.marking = Array(weight).fill("blue");
+      expect(game.sim.fire("starterSink")).toBe(true);
+      for (const token of game.sim.inFlight) token.progress = 1 - 1e-10;
+      view.update(0, viewport);
+      const node = view["transitions"].get("starterSink")!;
+      const boxes = flightBoxes(view);
+      expect(boxes).toHaveLength(weight);
+      boxes.forEach((box, slot) => {
+        const target = node.balance.get(slot ? `0:0:${slot}` : "0:0")!.position;
+        expect(box.x).toBeCloseTo(node.container.x + target.x * node.container.scale.x, 4);
+        expect(box.y).toBeCloseTo(node.container.y + target.y * node.container.scale.y, 4);
+      });
+      game.sim.step(0.1);
+      view.update(0.25, viewport);
+      expect(balancePositions(view, game, "starterSink", 7)).toHaveLength(4 * weight);
+      view.root.destroy({ children: true });
+    });
+
+  it("keeps a weighted demand grouped when its input is disconnected", () => {
+    const { game, view, viewport } = setup(["blue"], 5, false, 2);
+    const input = game.sim.net.inputs("starterSink")[0];
+    expect(game.remove(input.id)).toBe(true);
+    view.update(0.25, viewport);
+    expect(balancePositions(view, game, "starterSink", 7)).toHaveLength(10);
+    expect(game.sim.net.transitions.get("starterSink")!.open).toMatchObject([{ color: "blue", count: 2 }]);
+    view.root.destroy({ children: true });
+  });
+
+  it("keeps a weighted infinite sink's token group visible after delivery", () => {
+    const { game, view, viewport } = setup(["blue"], Infinity, false, 2);
+    expect(balancePositions(view, game, "starterSink", 7)).toHaveLength(2);
+    game.sim.net.places.get("starterDestination")!.marking = ["blue", "blue"];
+    expect(game.sim.fire("starterSink")).toBe(true);
+    game.sim.step(1);
+    view.update(0.25, viewport);
+    expect(balancePositions(view, game, "starterSink", 7)).toHaveLength(2);
+    expect(game.score).toBe(2);
+    expect(game.resolved.has("starterSink")).toBe(false);
+    view.root.destroy({ children: true });
+  });
 
   it.each([["blue"] satisfies Color[], ...groups].flatMap((colors) =>
     [5, Infinity].flatMap((count) => [false, true].map((portrait) => ({ colors, count, portrait })))))(

@@ -134,6 +134,99 @@ describe("saved sessions", () => {
     expect(restored.score).toBe(1);
   });
 
+  it("round-trips a weighted sink with multiple committed firings", () => {
+    const definition = structuredClone(endless);
+    definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
+    definition.net.arcs.find((arc) => arc.id === "starterInput")!.count = 2;
+    const game = new Game(definition);
+    game.sim.net.places.get("starterDestination")!.marking = ["blue", "blue", "blue", "blue"];
+    expect(game.sim.fire("starterSink")).toBe(true);
+    expect(game.sim.fire("starterSink")).toBe(true);
+    const restored = new Game(definition, () => 0, { snapshot: JSON.parse(JSON.stringify(game.snapshot())) });
+    expect(restored.sim.inFlight.map((token) => [token.goalOrdinal, token.goalSlot])).toEqual([[0, 0], [0, 1], [1, 0], [1, 1]]);
+    restored.sim.step(1);
+    expect(restored.goalsFor("starterSink")[0]).toMatchObject({ count: 5, delivered: 2 });
+    expect(restored.score).toBe(4);
+  });
+
+  it.each([{ weight: 2, oldCount: 6, count: 5 }, { weight: 3, oldCount: 12, count: 10 }])(
+    "migrates a legacy weight-$weight sink with $oldCount demand and in-flight tokens",
+    ({ weight, oldCount, count }) => {
+    const definition = structuredClone(endless);
+    definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
+    definition.net.transitions.find((transition) => transition.id === "starterSink")!.id = "endlessLegacy";
+    definition.net.arcs.find((arc) => arc.id === "starterInput")!.to = "endlessLegacy";
+    definition.net.arcs.find((arc) => arc.id === "starterInput")!.count = weight;
+    definition.goals[0].sinkId = "endlessLegacy";
+    const game = new Game(definition);
+    const place = game.sim.net.places.get("starterDestination")!;
+    place.marking = Array(weight * 2).fill("blue");
+    for (let i = 0; i < 2; i++) {
+      expect(game.sim.fire("endlessLegacy")).toBe(true);
+      game.sim.step(1);
+    }
+    place.marking = Array(weight).fill("blue");
+    expect(game.sim.fire("endlessLegacy")).toBe(true);
+    const legacy = JSON.parse(JSON.stringify(game.snapshot()));
+    delete legacy.goalCountingVersion;
+    legacy.goalDefinitions[0].count = oldCount;
+    legacy.net.transitions.find((transition: { id: string }) => transition.id === "endlessLegacy").disabled = 3 * weight >= oldCount;
+    legacy.delivered = [["endlessLegacy:blue", 2 * weight]];
+    legacy.reserved = [["endlessLegacy:blue", 3 * weight]];
+    legacy.completedGoalOrdinals = [["endlessLegacy:blue", Array.from({ length: 2 * weight }, (_, i) => i)]];
+    legacy.firingGoalOrdinals[0][1] = Array.from({ length: weight }, (_, i) =>
+      ({ sinkId: "endlessLegacy", key: "endlessLegacy:blue", ordinal: 2 * weight + i }));
+    legacy.simulation.inFlight.forEach((token: { goalOrdinal: number; goalSlot?: number }, index: number) => {
+      token.goalOrdinal = 2 * weight + index;
+      delete token.goalSlot;
+    });
+    const restored = new Game(definition, () => 0, { snapshot: legacy });
+    expect(restored.goalsFor("endlessLegacy")[0]).toMatchObject({ count, delivered: 2, done: false });
+    expect(restored.sim.net.transitions.get("endlessLegacy")!.disabled).toBe(false);
+    expect(restored.sim.inFlight.map((token) => [token.goalOrdinal, token.goalSlot])).toEqual(
+      Array.from({ length: weight }, (_, slot) => [2, slot]));
+    restored.sim.step(1);
+    expect(restored.goalsFor("endlessLegacy")[0].delivered).toBe(3);
+    for (let i = 0; i < count - 3; i++) {
+      restored.sim.net.places.get("starterDestination")!.marking = Array(weight).fill("blue");
+      expect(restored.sim.fire("endlessLegacy")).toBe(true);
+    }
+    restored.sim.net.places.get("starterDestination")!.marking = Array(weight).fill("blue");
+    expect(restored.sim.fire("endlessLegacy")).toBe(false);
+    restored.sim.step(1);
+    expect(restored.goalsFor("endlessLegacy")[0]).toMatchObject({ count, delivered: count, done: true });
+    expect(restored.score).toBe(count * weight);
+  });
+
+  it("migrates a partially arrived legacy firing without losing its remaining token's slot", () => {
+    const definition = structuredClone(endless);
+    definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
+    definition.net.arcs.find((arc) => arc.id === "starterInput")!.count = 2;
+    const game = new Game(definition);
+    game.sim.net.places.get("starterDestination")!.marking = ["blue", "blue"];
+    expect(game.sim.fire("starterSink")).toBe(true);
+    game.sim.inFlight[0].progress = 0.99;
+    game.sim.step(0.05);
+    const legacy = JSON.parse(JSON.stringify(game.snapshot()));
+    delete legacy.goalCountingVersion;
+    legacy.reserved = [["starterSink:blue", 2]];
+    legacy.firingGoalOrdinals[0][1] = [0, 1].map((ordinal) => ({ sinkId: "starterSink", key: "starterSink:blue", ordinal }));
+    legacy.simulation.inFlight[0].goalOrdinal = 1;
+    delete legacy.simulation.inFlight[0].goalSlot;
+    const restored = new Game(definition, () => 0, { snapshot: legacy });
+    expect(restored.sim.inFlight).toHaveLength(1);
+    expect(restored.sim.inFlight[0]).toMatchObject({ goalOrdinal: 0, goalSlot: 1 });
+    restored.sim.step(1);
+    expect(restored.goalsFor("starterSink")[0].delivered).toBe(1);
+    expect(restored.score).toBe(2);
+  });
+
+  it("rejects an unsupported goal counting version", () => {
+    const state = new Game(endless).snapshot();
+    state.goalCountingVersion = 3;
+    expect(() => new Game(endless, () => 0, { snapshot: state })).toThrow("Invalid goal counting version");
+  });
+
   it("restores ghosts and their committed tokens after a connection is removed", () => {
     const saves = new Saves(new MemoryStorage());
     const game = new Game(endless);

@@ -115,25 +115,28 @@ describe("bombs", () => {
     expect(game.sim.net.transitions.has("starterRelay")).toBe(false);
   });
 
-  it("cancels travelling sink inputs and allows the surviving sink to be rewired", () => {
+  it.each([1, 2, 3])("cancels travelling weight-%i sink firings and allows rewiring", (weight) => {
     const game = setup();
     const net = game.sim.net;
+    net.arcs.get("starterInput")!.count = weight;
     net.transitions.get("starterSink")!.x = 1400;
     game.placeBomb(800, 400);
     game.step(2.9);
-    net.places.get("starterDestination")!.marking = Array(5).fill("blue");
-    for (let i = 0; i < 5; i++) expect(game.sim.fire("starterSink")).toBe(true);
+    for (let i = 0; i < 5; i++) {
+      net.places.get("starterDestination")!.marking = Array(weight).fill("blue");
+      expect(game.sim.fire("starterSink")).toBe(true);
+    }
     expect(net.transitions.get("starterSink")!.disabled).toBe(true);
     game.step(0.1);
     expect(game.sim.inFlight).toEqual([]);
     expect(net.transitions.get("starterSink")!.disabled).toBe(false);
-    expect(net.transitions.get("starterSink")!.open).toEqual([{ dir: "in", color: "blue", count: 1 }]);
+    expect(net.transitions.get("starterSink")!.open).toEqual([{ dir: "in", color: "blue", count: weight }]);
     expect(game["reserved"].get("starterSink:blue")).toBe(0);
-    net.addPlace({ id: "replacement", x: 1200, y: 400, capacity: 7, marking: ["blue"] });
+    net.addPlace({ id: "replacement", x: 1200, y: 400, capacity: 7, marking: Array(weight).fill("blue") });
     expect(game.connect("starterSink", 0, "replacement")).toBe(true);
     expect(game.sim.fire("starterSink")).toBe(true);
     game.step(1);
-    expect(game.score).toBe(1);
+    expect(game.score).toBe(weight);
     expect(() => new Game(game.level, () => 0, { snapshot: JSON.parse(JSON.stringify(game.snapshot())) })).not.toThrow();
   });
 
@@ -157,6 +160,50 @@ describe("bombs", () => {
     const goal = game.goalsFor("starterSink")[0];
     expect(goal.delivered).toBe(2);
     expect(game.remainingGoalOrdinals(goal)).toHaveLength(3);
+  });
+
+  it.each([false, true])("promotes a later weighted firing after cancellation, legacy save=%s", (legacy) => {
+    let game = setup();
+    const net = game.sim.net;
+    net.transitions.get("starterSink")!.x = 1400;
+    net.arcs.get("starterInput")!.count = 2;
+    net.addArc({ id: "redInput", from: "starterDestination", to: "starterSink", color: "red" });
+    game["goalDefinitions"].find((goal) => goal.sinkId === "starterSink")!.count = 1;
+    game["goalDefinitions"].push({ sinkId: "starterSink", color: "red", count: 2 });
+    game.placeBomb(800, 400);
+    game.step(2.9);
+    net.places.get("starterDestination")!.marking = ["blue", "blue", "red"];
+    expect(game.sim.fire("starterSink")).toBe(true);
+    net.ghostArc("starterInput");
+    net.ghostArc("redInput");
+    net.addPlace({ id: "replacement", x: 1200, y: 400, capacity: 7, marking: ["blue", "blue", "red"] });
+    expect(game.connect("starterSink", 0, "replacement")).toBe(true);
+    expect(game.connect("starterSink", 0, "replacement")).toBe(true);
+    expect(game.sim.fire("starterSink")).toBe(true);
+    const snapshot = JSON.parse(JSON.stringify(game.snapshot()));
+    if (legacy) {
+      delete snapshot.goalCountingVersion;
+      snapshot.reserved.find(([key]: [string, number]) => key === "starterSink:blue")[1] = 4;
+      const laterId = snapshot.simulation.firings[1].id;
+      const later = snapshot.firingGoalOrdinals.find(([id]: [number]) => id === laterId);
+      later[1] = later[1].filter((entry: { key: string }) => entry.key !== "starterSink:blue");
+      let firstBlue = true;
+      for (const token of snapshot.simulation.inFlight) {
+        delete token.goalSlot;
+        if (token.color !== "blue") continue;
+        if (firstBlue) {
+          token.goalOrdinal = 0;
+          firstBlue = false;
+        } else delete token.goalOrdinal;
+      }
+    }
+    game = new Game(game.level, () => 0, { snapshot });
+    game.step(0.1);
+    const tokens = game.sim.inFlight.filter((token) => token.color === "blue");
+    expect(tokens.map((token) => [token.goalOrdinal, token.goalSlot])).toEqual([[0, 0], [0, 1]]);
+    game.sim.step(1);
+    expect(game.goalsFor("starterSink").map((goal) => goal.delivered)).toEqual([1, 1]);
+    expect(game.score).toBe(3);
   });
 
   it("releases outputs reserved by a firing whose destination is destroyed", () => {

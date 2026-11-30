@@ -1,7 +1,7 @@
 import type { Color } from "../core/multiset";
 import type { NetSpec, Port } from "../core/net";
 
-/** A sink leaves once all its goals are met; `count: Infinity` keeps it accepting tokens until starvation. */
+/** A sink leaves after `count` matching firings; `Infinity` keeps it accepting tokens until starvation. */
 export interface Goal {
   sinkId: string;
   color: Color;

@@ -1,4 +1,4 @@
-import { COLORS, expand, total, type Color, type Multiset } from "../core/multiset";
+import { COLORS, total, type Color, type Multiset } from "../core/multiset";
 import { arcCount, Net, type Arc, type Place, type Transition } from "../core/net";
 import { Simulation } from "../core/simulation";
 import type { Goal, Kit, Level } from "./level";
@@ -44,7 +44,7 @@ export type NodeKind = "place" | "transition";
 export type PlacementIssue = "far" | "crowded";
 
 export interface GoalStatus extends Goal {
-  /** Matching tokens that have reached the sink, capped at `count`. */
+  /** Matching firings that have reached the sink, capped at `count`. */
   delivered: number;
   done: boolean;
 }
@@ -216,9 +216,9 @@ export class Game {
   readonly failed = new Map<string, number>();
   /** Creation times of spawned endless transitions, for their entrance animation. */
   readonly spawnedAt = new Map<string, number>();
-  /** Matching tokens that reached each goal sink, per `sink:color`. */
+  /** Matching firings that reached each goal sink, per `sink:color`. */
   private readonly delivered = new Map<string, number>();
-  /** Matching tokens consumed by each goal sink, including those still travelling into it. */
+  /** Matching firings at each goal sink, including those still travelling into it. */
   private readonly reserved = new Map<string, number>();
   private readonly completedGoalOrdinals = new Map<string, Set<number>>();
   private readonly firingGoalOrdinals = new Map<number, { sinkId: string; key: string; ordinal: number }[]>();
@@ -307,6 +307,13 @@ export class Game {
       if (goals.length === 0) return;
       const allocated: Multiset = {};
       const ordinals: { sinkId: string; key: string; ordinal: number }[] = [];
+      for (const goal of goals) {
+        if (!e.consumed[goal.color]) continue;
+        const key = deliveryKey(e.transitionId, goal.color);
+        const ordinal = this.reserved.get(key) ?? 0;
+        if (Number.isFinite(goal.count)) ordinals.push({ sinkId: e.transitionId, key, ordinal });
+        bump(this.reserved, key);
+      }
       const flights = this.sim.inFlight;
       let first = flights.length;
       while (first > 0 && flights[first - 1].firingId === e.firingId) first--;
@@ -316,16 +323,15 @@ export class Game {
         const goal = goals.find((g) => g.color === token.color);
         if (!goal) continue;
         const key = deliveryKey(e.transitionId, token.color);
-        const ordinal = (this.reserved.get(key) ?? 0) + (allocated[token.color] ?? 0);
+        const ordinal = this.reserved.get(key)! - 1;
+        token.goalSlot = allocated[token.color] ?? 0;
         if (ordinal < goal.count) {
           token.goalOrdinal = ordinal;
-          if (Number.isFinite(goal.count)) ordinals.push({ sinkId: e.transitionId, key, ordinal });
         }
         allocated[token.color] = (allocated[token.color] ?? 0) + 1;
       }
       if (ordinals.length) this.firingGoalOrdinals.set(e.firingId, ordinals);
-      for (const c of expand(e.consumed)) bump(this.reserved, deliveryKey(e.transitionId, c));
-      // Stop consuming once enough matching tokens are on their way.
+      // Stop consuming once enough matching firings are on their way.
       if (goals.every((g) => (this.reserved.get(deliveryKey(g.sinkId, g.color)) ?? 0) >= g.count)) {
         this.sim.net.transitions.get(e.transitionId)!.disabled = true;
       }
@@ -348,18 +354,25 @@ export class Game {
       }
       if (countdown && e.time + TIME_EPSILON >= countdown.startsAt) countdown.deadline += total(e.consumed) * DELIVERY_EXTENSION;
       for (const { key, ordinal } of ordinals) {
+        const goal = this.goalsOf(t.id).find((item) => deliveryKey(t.id, item.color) === key);
+        if (!goal || ordinal >= goal.count) continue;
         const completed = this.completedGoalOrdinals.get(key) ?? new Set<number>();
         completed.add(ordinal);
         this.completedGoalOrdinals.set(key, completed);
       }
       const before = this.goalsFor(t.id);
-      for (const c of expand(e.consumed)) bump(this.delivered, deliveryKey(t.id, c));
+      for (const goal of before) {
+        const key = deliveryKey(t.id, goal.color);
+        if (e.consumed[goal.color] && (!Number.isFinite(goal.count)
+          || ordinals.some((entry) => entry.key === key && entry.ordinal < goal.count))) {
+          bump(this.delivered, key);
+        }
+      }
       const goals = this.goalsFor(t.id);
       if (this.level.mode === "endless") {
         const scored: Multiset = {};
         goals.forEach((goal, index) => {
-          const count = goal.delivered - before[index].delivered;
-          if (count > 0) scored[goal.color] = (scored[goal.color] ?? 0) + count;
+          if (goal.delivered > before[index].delivered) scored[goal.color] = e.consumed[goal.color];
         });
         const count = total(scored);
         if (count > 0) {
@@ -380,6 +393,7 @@ export class Game {
   snapshot() {
     const net = this.sim.net;
     return {
+      goalCountingVersion: 2,
       net: { places: [...net.places.values()], transitions: [...net.transitions.values()], arcs: [...net.arcs.values()] },
       simulation: this.sim.snapshot(),
       statistics: this.statistics.snapshot(),
@@ -407,6 +421,7 @@ export class Game {
   }
 
   private restoreSnapshot(state: GameSnapshot): void {
+    if (state.goalCountingVersion !== undefined && state.goalCountingVersion !== 2) throw new Error("Invalid goal counting version");
     const arrays = [state.upgradeSpending, state.autoUpgradeLevels, state.builtTransitions, state.inventory, state.offers,
       state.resolved, state.exhausted, state.rewardedSources, state.failed, state.delivered, state.reserved,
       state.completedGoalOrdinals, state.firingGoalOrdinals, state.goalDefinitions, state.countdowns, state.unusedPlaces];
@@ -491,13 +506,15 @@ export class Game {
     replace(this.reserved, state.reserved);
     this.completedGoalOrdinals.clear();
     for (const [key, values] of state.completedGoalOrdinals) this.completedGoalOrdinals.set(key, new Set(values));
-    replace(this.firingGoalOrdinals, state.firingGoalOrdinals);
+    replace(this.firingGoalOrdinals, state.firingGoalOrdinals.map(([id, entries]) =>
+      [id, entries.map((entry) => ({ ...entry }))]));
     this.goalDefinitions = state.goalDefinitions.map((goal) => {
       if (!COLORS.includes(goal.color) || (goal.count !== null && (!Number.isFinite(goal.count) || goal.count < 0))) {
         throw new Error("Invalid saved goal");
       }
       return { ...goal, count: goal.count ?? Infinity };
     });
+    if (state.goalCountingVersion === undefined) this.migrateTokenGoals(state);
     this.nextRampAt = state.nextRampAt ?? Infinity;
     replace(this.countdowns, state.countdowns);
     replace(this.unusedPlaces, state.unusedPlaces);
@@ -510,6 +527,64 @@ export class Game {
     this.nextRedHasSource = state.nextRedHasSource;
     this.nextSpawnRetryAt = state.nextSpawnRetryAt;
     this.nextEndlessId = state.nextEndlessId;
+  }
+
+  private migrateTokenGoals(state: GameSnapshot): void {
+    for (const goal of this.goalDefinitions) {
+      const sink = this.sim.net.transitions.get(goal.sinkId);
+      if (!sink || this.resolved.has(sink.id)) continue;
+      const inputs = [
+        ...this.sim.net.inputs(sink.id),
+        ...(sink.open ?? []).filter((port) => port.dir === "in"),
+      ].filter((input) => !input.color || input.color === goal.color);
+      const weight = inputs.reduce((sum, input) => sum + arcCount(input), 0);
+      if (weight <= 1) continue;
+      const key = deliveryKey(goal.sinkId, goal.color);
+      if (this.level.mode === "endless" && goal.sinkId.startsWith("endless") && goal.color === "blue"
+        && (goal.count === 6 || goal.count === 12)) goal.count = goal.count === 6 ? 5 : 10;
+      if (this.delivered.has(key)) this.delivered.set(key, Math.floor(this.delivered.get(key)! / weight));
+      if (this.reserved.has(key)) this.reserved.set(key, Math.ceil(this.reserved.get(key)! / weight));
+      const completed = this.completedGoalOrdinals.get(key);
+      if (completed) this.completedGoalOrdinals.set(key, new Set([...completed].map((ordinal) => Math.floor(ordinal / weight))));
+      for (const entries of this.firingGoalOrdinals.values()) {
+        const matching = entries.filter((entry) => entry.key === key);
+        if (!matching.length) continue;
+        const ordinal = Math.floor(matching[0].ordinal / weight);
+        const index = entries.findIndex((entry) => entry.key === key);
+        entries.splice(index, 1, { ...matching[0], ordinal });
+        for (let i = entries.length - 1; i > index; i--) if (entries[i].key === key) entries.splice(i, 1);
+      }
+      for (const firing of state.simulation.firings.filter((entry) => entry.transitionId === sink.id)) {
+        const tokens = this.sim.inFlight.filter((token) => token.kind === "input"
+          && token.firingId === firing.id && token.color === goal.color);
+        const ordinal = this.firingGoalOrdinals.get(firing.id)?.find((entry) => entry.key === key)?.ordinal;
+        tokens.forEach((token, slot) => {
+          token.goalSlot = token.goalOrdinal === undefined ? slot : token.goalOrdinal % weight;
+          if (ordinal !== undefined) token.goalOrdinal = ordinal;
+          else if (token.goalOrdinal !== undefined) token.goalOrdinal = Math.floor(token.goalOrdinal / weight);
+        });
+      }
+      if (!this.failed.has(sink.id)) sink.disabled = this.goalsOf(sink.id).every((item) =>
+        (this.reserved.get(deliveryKey(sink.id, item.color)) ?? 0) >= item.count);
+    }
+    for (const firing of state.simulation.firings) {
+      for (const goal of this.goalsOf(firing.transitionId)) {
+        if (!Number.isFinite(goal.count) || !firing.consumed[goal.color]) continue;
+        const key = deliveryKey(goal.sinkId, goal.color);
+        const entries = this.firingGoalOrdinals.get(firing.id) ?? [];
+        if (!entries.some((entry) => entry.key === key)) {
+          entries.push({ sinkId: goal.sinkId, key, ordinal: goal.count });
+          this.firingGoalOrdinals.set(firing.id, entries);
+        }
+        let slot = 0;
+        for (const token of this.sim.inFlight) {
+          if (token.kind === "input" && token.firingId === firing.id && token.color === goal.color) {
+            token.goalSlot ??= slot;
+            slot++;
+          }
+        }
+      }
+    }
   }
 
   /** Number of completed endless spawn epochs. */
@@ -771,7 +846,7 @@ export class Game {
         const count = event.consumed[color] ?? 0;
         if (count) {
           const key = deliveryKey(event.transitionId, color);
-          this.reserved.set(key, this.reserved.get(key)! - count);
+          if (this.reserved.has(key)) this.reserved.set(key, this.reserved.get(key)! - 1);
         }
       }
       const sink = net.transitions.get(event.transitionId)!;
@@ -808,18 +883,18 @@ export class Game {
       this.completedGoalOrdinals.set(key, new Set(Array.from({ length: completed }, (_, i) => i)));
       const remapped = new Map<number, number>();
       let ordinal = completed;
-      for (const entries of this.firingGoalOrdinals.values()) {
+      for (const [firingId, entries] of this.firingGoalOrdinals) {
         for (const entry of entries) {
           if (entry.key !== key) continue;
-          remapped.set(entry.ordinal, ordinal);
+          remapped.set(firingId, ordinal);
           entry.ordinal = ordinal++;
         }
       }
       for (const token of this.sim.inFlight) {
-        if (token.kind !== "input" || token.color !== goal.color || token.goalOrdinal === undefined
+        if (token.kind !== "input" || token.color !== goal.color
           || this.sim.net.arcs.get(token.arcId)!.to !== tid) continue;
-        const next = remapped.get(token.goalOrdinal);
-        if (next !== undefined) token.goalOrdinal = next;
+        const next = remapped.get(token.firingId);
+        if (next !== undefined) token.goalOrdinal = next < goal.count ? next : undefined;
       }
     }
   }
@@ -1564,7 +1639,7 @@ export class Game {
     else if (colors.length === 2) goalCount = color === "blue" && epoch >= ENDLESS_RULES.variedBlueRedFrom ? this.redCount() : 5;
     else if (color === "red" && this.endlessEpoch >= ENDLESS_RULES.variedRedAfter) goalCount = this.redCount();
     else if (color === "yellow") goalCount = 10 * (1 + Math.floor(this.random() * 3));
-    else goalCount = inputCount > 1 ? 6 : 5;
+    else goalCount = 5;
     if (!permanent && colors.length === 1 && (color === "blue" || color === "green")
       && epoch >= ENDLESS_RULES.doubledDemandFrom) goalCount *= 2;
     // Keep five in reserve for the next unpaired sink without exceeding a source's 15-token maximum.

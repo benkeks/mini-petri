@@ -87,7 +87,7 @@ describe("late endless progression", () => {
 
   it.each([
     { color: "blue", roll: 0.95, tail: 0.7, before: 5, after: 10, weight: 1 },
-    { color: "blue", roll: 0.95, tail: 0.95, before: 6, after: 12, weight: 3 },
+    { color: "blue", roll: 0.95, tail: 0.95, before: 5, after: 10, weight: 3 },
     { color: "green", roll: 0.15, tail: 0.95, before: 5, after: 10, weight: 1 },
   ])("doubles new $color demand at 125, including weight $weight", ({ color, roll, tail, before, after, weight }) => {
     const { game, advance, reach, fallback } = setup();
@@ -254,6 +254,47 @@ describe("late endless progression", () => {
       expect(game.sim.fire("starterSink")).toBe(false);
       expect(game.resolved.has("starterSink")).toBe(true);
     });
+
+  it.each([2, 3])("requires five complete firings of %i blue tokens, including simultaneous flights", (weight) => {
+    const definition = structuredClone(endless);
+    definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
+    definition.net.arcs.find((arc) => arc.id === "starterInput")!.count = weight;
+    const game = new Game(definition);
+    const place = game.sim.net.places.get("starterDestination")!;
+    place.marking = [];
+    for (let firing = 0; firing < 5; firing++) {
+      place.marking.push(...Array<Color>(weight).fill("blue"));
+      expect(game.sim.fire("starterSink")).toBe(true);
+    }
+    place.marking.push(...Array<Color>(weight).fill("blue"));
+    expect(game.sim.fire("starterSink")).toBe(false);
+    expect(game.goalsFor("starterSink")[0]).toMatchObject({ count: 5, delivered: 0 });
+    expect(game.sim.inFlight.map((token) => token.goalOrdinal)).toEqual(
+      Array.from({ length: 5 }, (_, ordinal) => Array(weight).fill(ordinal)).flat());
+    game.sim.step(1);
+    expect(game.goalsFor("starterSink")[0]).toMatchObject({ count: 5, delivered: 5, done: true });
+    expect(game.score).toBe(5 * weight);
+    expect(place.marking).toHaveLength(weight);
+  });
+
+  it("counts one firing per color while scoring every matching token in a weighted multicolor sink", () => {
+    const definition = structuredClone(endless);
+    definition.net.transitions.forEach((transition) => { transition.autoInterval = undefined; });
+    definition.net.arcs.find((arc) => arc.id === "starterInput")!.count = 2;
+    definition.net.arcs.push({ id: "redInput", from: "starterDestination", to: "starterSink", color: "red" });
+    definition.goals = [{ sinkId: "starterSink", color: "blue", count: 2 }, { sinkId: "starterSink", color: "red", count: 2 }];
+    const game = new Game(definition);
+    const deliveries = vi.fn();
+    game.onDeliveries(deliveries);
+    game.sim.net.places.get("starterDestination")!.marking = ["blue", "blue", "red"];
+    expect(game.sim.fire("starterSink")).toBe(true);
+    game.sim.step(1);
+    expect(game.goalsFor("starterSink").map((goal) => goal.delivered)).toEqual([1, 1]);
+    expect(deliveries).toHaveBeenCalledWith({ blue: 2, red: 1 });
+    expect(game.score).toBe(3);
+    expect(game.snapshot().endlessProgress).toBe(1);
+    expect(game.resolved.has("starterSink")).toBe(false);
+  });
 
   it("resets an infinite sink's starvation deadline on every delivery, even before warnings begin", () => {
     const definition = structuredClone(endless);
@@ -686,11 +727,11 @@ describe("goal sinks", () => {
       game.onDeliveries(deliveries);
       expect(game.sim.fire("sink")).toBe(true);
       run(game, 0.5);
-      expect(game.score).toBe(2);
-      expect(deliveries).toHaveBeenLastCalledWith({ blue: 1, red: 1 });
+      expect(game.score).toBe(3);
+      expect(deliveries).toHaveBeenLastCalledWith({ blue: 2, red: 1 });
       expect(game.sim.fire("sink")).toBe(true);
       run(game, 0.5);
-      expect(game.score).toBe(3);
+      expect(game.score).toBe(4);
       expect(deliveries).toHaveBeenLastCalledWith({ red: 1 });
       expect(deliveries).toHaveBeenCalledTimes(2);
     });
@@ -941,7 +982,7 @@ describe("goal sinks", () => {
           const sink = game.sim.net.transitions.get(goal.sinkId)!;
           const count = sink.open![0].count!;
           seen.push(count);
-          expect(goal.count).toBe(count === 1 ? 5 : 6);
+          expect(goal.count).toBe(5);
           if (epoch === 51 && count > 1) weightedSink = sink.id;
         }
         game.sim.step(1);

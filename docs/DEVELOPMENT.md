@@ -120,6 +120,6 @@ LocalStorage is specific to the browser origin and device, has limited capacity,
 ## Progressive web app
 
 [`vite.config.ts`](../vite.config.ts) configures `vite-plugin-pwa`, the generated manifest and service worker.
-The manifest requests fullscreen landscape display; actual support depends on the browser and platform.
+The manifest requests fullscreen display with either orientation; actual support and rotation behavior depend on the browser, platform and device orientation preference.
 The production service worker precaches application assets, including scripts, styles and fonts.
 Test installation and offline behavior using a production build served over HTTPS or localhost rather than relying on the development server.

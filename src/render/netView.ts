@@ -146,6 +146,7 @@ interface RewardNode {
 /** Draws the net in world coordinates and tells which part of it lies under a point. */
 export class NetView {
   readonly root = new Container();
+  uiScale = 1;
   overlay: Overlay = {};
   rewardTarget?: (choice: Powerup) => Pt;
   private readonly rangeLayer = new Container();
@@ -369,8 +370,8 @@ export class NetView {
     const scale = this.root.scale.x || 1;
     for (const offer of [...this.game.offers.values()].reverse()) {
       if (this.game.sim.time >= offer.expiresAt) continue;
-      const x = (p.x - offer.x) * scale;
-      const y = (p.y - offer.y) * scale;
+      const x = (p.x - offer.x) * scale / this.uiScale;
+      const y = (p.y - offer.y) * scale / this.uiScale;
       for (const index of [0, 1]) {
         const center = (index - 0.5) * (REWARD_WIDTH + REWARD_GAP);
         if (Math.abs(x - center) <= REWARD_WIDTH / 2 + REWARD_PICK_SLOP
@@ -467,7 +468,7 @@ export class NetView {
         this.rewards.push({ offer, root, timer, choices });
       }
     }
-    const scale = this.root.scale.x || 1;
+    const scale = (this.root.scale.x || 1) / this.uiScale;
     for (const reward of this.rewards) {
       const { offer, root, timer, choices, removedAt, selected } = reward;
       const enter = Math.max(0, Math.min(1, (now - (offer.expiresAt - POWERUP_LIFETIME)) / APPEAR_TIME));

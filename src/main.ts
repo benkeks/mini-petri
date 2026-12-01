@@ -12,6 +12,7 @@ import { NetView } from "./render/netView";
 import { StatisticsScreen } from "./render/statistics";
 import { SessionPicker } from "./render/sessions";
 import { THEME } from "./render/style";
+import { uiScale } from "./render/uiScale";
 import "./render/statistics.css";
 
 const STEP = 1 / 60;
@@ -304,7 +305,12 @@ async function main(): Promise<void> {
       boundsVersion = -1;
       reset = true;
     }
-    const { top, bottom } = hud.layout(w, h);
+    const scale = uiScale(w, h, window.matchMedia("(pointer: coarse)").matches);
+    hud.root.scale.set(scale);
+    view.uiScale = scale;
+    const reserved = hud.layout(w / scale, h / scale);
+    const top = reserved.top * scale;
+    const bottom = reserved.bottom * scale;
     const viewport = { x: 0, y: top, width: Math.max(1, w), height: Math.max(1, h - top - bottom) };
     updateBounds();
     if (reset || w !== cameraScreen.width || h !== cameraScreen.height) {

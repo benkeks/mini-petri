@@ -353,6 +353,10 @@ Placement and armed bombs show the blast radius; a small bomb icon, shrinking co
 Explosions produce three staggered, vibrating shockwave rings over 1.2 simulation seconds.
 
 ## Presentation
+
+Touch-tablet HUD controls and reward cards share a screen-space scale of `clamp(shorter viewport side / 600, 1, 1.5)` for coarse primary pointers.
+Phone and mouse-pointer layouts retain their normal size; pixel density controls rendering sharpness, not UI size.
+Picking, HUD blocking regions, resource animations and collected-reward destinations use the same scale.
 - Transitions with connected arcs all predominantly above or below them use horizontal bars; arcs all predominantly left/right use vertical bars, including in portrait mode.
   Mixed or unconnected transitions retain the screen's default orientation.
   Arc routing, connectors, upgrade marks, hover bounds and picking use that same per-node orientation.

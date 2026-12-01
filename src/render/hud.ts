@@ -622,11 +622,16 @@ export class Hud {
   /** Screen-space UI areas, excluding the otherwise open world behind them. */
   blocks(point: Pt): boolean {
     return this.menuOpen || this.confirming || this.confirmationProgress > 0 || this.pauseRequested || this.pauseProgress > 0
-      || this.game.complete || this.regions.some((region) => region.contains(point.x, point.y));
+      || this.game.complete || this.regions.some((region) => region.contains(point.x / this.root.scale.x, point.y / this.root.scale.y));
   }
 
   /** Destination for a collected reward in screen coordinates. */
   rewardTarget(choice: Powerup): Pt {
+    const point = this.localRewardTarget(choice);
+    return { x: point.x * this.root.scale.x, y: point.y * this.root.scale.y };
+  }
+
+  private localRewardTarget(choice: Powerup): Pt {
     if (choice.kind === "coins") return { x: this.coins.x, y: this.coins.y };
     if (choice.kind === "life") return this.game.survival
       ? { x: this.lives.x, y: this.lives.y } : { x: this.coins.x, y: this.coins.y };
@@ -638,7 +643,7 @@ export class Hud {
 
   private drawBackplates(): void {
     const state = [
-      this.navigationState, this.width, this.height, this.toolSize,
+      this.navigationState, this.width, this.height, this.toolSize, this.root.scale.x, this.root.scale.y,
       ...[this.title, this.stats, this.statsLabel, this.statsGain, this.meta, this.epoch, this.hint].flatMap((text) =>
         [text.text, text.visible, text.x, text.y, text.scale.x, text.scale.y, text.style.fontFamily, text.style.fontSize]),
       this.deliveryIcons.visible, this.deliveryIcons.x, this.deliveryIconWidth(), this.stats.height,
@@ -655,7 +660,8 @@ export class Hud {
     for (const text of [this.title, this.stats, this.statsLabel, this.statsGain, this.meta, this.epoch, this.hint]) {
       if (!text.visible || !text.text) continue;
       const bounds = text.getBounds();
-      const rect = new Rectangle(bounds.minX - 5, bounds.minY - 3, bounds.width + 10, bounds.height + 6);
+      const rect = new Rectangle(bounds.minX / this.root.scale.x - 5, bounds.minY / this.root.scale.y - 3,
+        bounds.width / this.root.scale.x + 10, bounds.height / this.root.scale.y + 6);
       this.regions.push(rect);
       this.backplates.roundRect(rect.x, rect.y, rect.width, rect.height, 7).fill({ color: THEME.background, alpha: 0.94 });
     }
@@ -984,6 +990,11 @@ export class Hud {
 
   /** `dt` is real elapsed time; the popup keeps animating while the game is frozen. */
   update(dt: number, toScreen: (point: Pt) => Pt): boolean {
+    const project = toScreen;
+    toScreen = (point) => {
+      const screen = project(point);
+      return { x: screen.x / this.root.scale.x, y: screen.y / this.root.scale.y };
+    };
     const g = this.game;
     this.updateDeliveryIcons(dt);
     if (this.notice) {

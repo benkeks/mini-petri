@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { Bounds, EventBoundary, FederatedPointerEvent, Graphics, Text } from "pixi.js";
 import type { Color } from "../src/core/multiset";
-import { ENDLESS_RULES, Game, placementClearance } from "../src/game/game";
+import { ENDLESS_RULES, Game, placementClearance, type PowerupOffer } from "../src/game/game";
 import { endless } from "../src/game/endless";
 import { level2 } from "../src/game/level2";
 import { POWERUPS } from "../src/game/powerups";
@@ -11,6 +11,7 @@ import { tokenSlots } from "../src/render/geometry";
 import { Hud, survivalPopupPosition, toolbarLayout } from "../src/render/hud";
 import { NetView } from "../src/render/netView";
 import { THEME, TOKEN_COLORS } from "../src/render/style";
+import { uiScale } from "../src/render/uiScale";
 
 function drawing(graphics: Graphics) {
   return graphics.context.instructions.flatMap((instruction) =>
@@ -1055,6 +1056,47 @@ describe("delivery HUD", () => {
     const icon = (color: Color) => hud.root.getChildByLabel(`delivery-${color}`, true) as Graphics;
     return { hud, view, icon };
   }
+
+  it.each([
+    { width: 1280, height: 800, touch: true, expected: 4 / 3 },
+    { width: 800, height: 1280, touch: true, expected: 4 / 3 },
+    { width: 2560, height: 1600, touch: true, expected: 1.5 },
+    { width: 390, height: 844, touch: true, expected: 1 },
+    { width: 1920, height: 1080, touch: false, expected: 1 },
+  ])("sizes touch controls for $width x $height, touch=$touch", ({ width, height, touch, expected }) => {
+    expect(uiScale(width, height, touch)).toBeCloseTo(expected);
+  });
+
+  it("keeps scaled toolbar hit regions and reward destinations in screen coordinates", () => {
+    const width = vi.spyOn(Text.prototype, "width", "get").mockReturnValue(40);
+    const height = vi.spyOn(Text.prototype, "height", "get").mockReturnValue(14);
+    const bounds = vi.spyOn(Text.prototype, "getBounds").mockImplementation(function (this: Text) {
+      const bounds = new Bounds();
+      bounds.addFrame(this.x, this.y, this.x + 40, this.y + 14);
+      return bounds;
+    });
+    const game = new Game(endless);
+    const { hud, view } = makeHud(game);
+    try {
+      const scale = uiScale(1280, 800, true);
+      hud.root.scale.set(scale);
+      hud.layout(1280 / scale, 800 / scale);
+      hud.update(0, (point) => point);
+      const tool = hud["tools"].find((item) => item.brush.kind === "auto")!;
+      const center = { x: tool.root.x * scale, y: tool.root.y * scale };
+      expect(tool.root.scale.x * scale * 48).toBeCloseTo(64);
+      expect(hud.blocks(center)).toBe(true);
+      expect(hud.blocks({ x: center.x, y: center.y - 100 })).toBe(false);
+      const auto = POWERUPS.find((item) => item.kind === "auto")!;
+      expect(hud.rewardTarget(auto)).toEqual(center);
+    } finally {
+      hud.root.destroy({ children: true });
+      view.root.destroy({ children: true });
+      width.mockRestore();
+      height.mockRestore();
+      bounds.mockRestore();
+    }
+  });
 
   it("retains stable HUD graphics while updating hover, stock and changed text", () => {
     const width = vi.spyOn(Text.prototype, "width", "get").mockImplementation(function (this: Text) {
@@ -2264,6 +2306,33 @@ describe("build area", () => {
       game.step(0.36);
       view.update(0.36, viewport);
       expect(layer.children).toHaveLength(0);
+      view.root.destroy({ children: true });
+    });
+
+    it.each([0.5, 2])("scales reward drawing, picking and collection flights together at zoom %f", (zoom) => {
+      const game = new Game(endless);
+      const view = new NetView(game);
+      view.uiScale = 4 / 3;
+      view.root.scale.set(zoom);
+      const offer: PowerupOffer = { id: "scaled", x: 100, y: 100, expiresAt: 120, choices: [POWERUPS[0], POWERUPS[1]] };
+      game.offers.set(offer.id, offer);
+      game.offerVersion++;
+      game.sim.time = 1;
+      view.update(0, viewport);
+      const reward = view["rewards"][0];
+      expect(reward.root.scale.x * zoom * 48).toBeCloseTo(64);
+      const point = { x: offer.x + 55 * view.uiScale / zoom, y: offer.y };
+      expect(view.pick(point)).toEqual({ kind: "reward", id: offer.id, index: 1 });
+      expect(view.pick({ ...point, x: offer.x + 85 * view.uiScale / zoom }).kind).not.toBe("reward");
+      const target = { x: 500, y: 500 };
+      view.rewardTarget = () => target;
+      view.rewardCollected(offer, 1);
+      game.collectOffer(offer.id, 1);
+      game.sim.time += 0.74;
+      view.update(0, viewport);
+      const selected = reward.choices[1].root;
+      expect(offer.x + selected.x * reward.root.scale.x).toBeCloseTo(target.x, 1);
+      expect(offer.y + selected.y * reward.root.scale.y).toBeCloseTo(target.y, 1);
       view.root.destroy({ children: true });
     });
 

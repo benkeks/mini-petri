@@ -114,7 +114,8 @@ export class Controller {
       this.hasInteracted = true;
       return true;
     }
-    const edits = this.brush.kind === "kit" || this.brush.kind === "bomb" || (this.brush.kind === "remove" && pick.kind !== "empty")
+    const edits = this.brush.kind === "kit" || this.brush.kind === "bomb"
+      || (this.brush.kind === "capacity" && pick.kind === "place") || (this.brush.kind === "remove" && pick.kind !== "empty")
       || (!!this.selected && (pick.kind === "empty" || pick.kind === "port" || pick.kind === "transition" || pick.kind === "place"))
       || (!!this.selectedPlace && (pick.kind === "port" || pick.kind === "transition" || pick.kind === "place"
         || (pick.kind === "empty" && !!this.game.relayKit())));
@@ -133,8 +134,8 @@ export class Controller {
         ? { port: this.selected, screen: { ...touch.screen }, time: touch.time } : undefined;
       return;
     }
-    // Dragging off a deletion target aborts instead of deleting a different object.
-    if (this.brush.kind === "remove" && !samePick(pressed, this.view.pick(p))) return;
+    // Dragging off an edit target aborts instead of changing a different object.
+    if ((this.brush.kind === "remove" || this.brush.kind === "capacity") && !samePick(pressed, this.view.pick(p))) return;
     this.tap(p, touch, chain);
   }
 
@@ -401,6 +402,7 @@ export class Controller {
       hoverAction: (pick) => this.interactive(pick),
       suppressTransitionConnections: b.kind === "fire" && !this.selected && !this.selectedPlace,
       bombPreview: b.kind === "bomb",
+      capacityPreview: b.kind === "capacity",
       build: canBuildConnected ? { kind: "place", capacity: 1, connection: this.selected, position: bridge, bridgeTo }
         : relay ? { kind: "transition", ports: relay.ports, fromPlace: this.selectedPlace,
           canPlace: (x, y) => game.canBuildConnectedTransition(this.selectedPlace!, x, y, relay) }

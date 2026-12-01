@@ -169,6 +169,49 @@ describe("save viewport capture", () => {
   });
 });
 
+describe("background shading", () => {
+  it("keeps the vignette viewport-fixed and subtly strengthens it for deletion and pause", () => {
+    const game = new Game(level2);
+    const view = new NetView(game);
+    const viewport = { x: -300, y: -200, width: 1800, height: 1000 };
+    view.update(0, viewport);
+    const vignette = view["vignette"];
+    const texture = vignette.texture;
+    const pixels = texture.source.resource as Uint8Array;
+    const size = texture.source.width;
+    expect(pixels[(Math.floor(size / 2) * size + Math.floor(size / 2)) * 4 + 3]).toBe(0);
+    expect(pixels[3]).toBe(255);
+    expect(pixels[(Math.floor(size / 2) * size) * 4 + 3]).toBeGreaterThan(0);
+    expect(vignette.alpha).toBe(0.035);
+    expect([vignette.x, vignette.y, vignette.width, vignette.height]).toEqual([-300, -200, 1800, 1000]);
+    view.overlay = { removing: true };
+    view.update(0, viewport);
+    expect(vignette.alpha).toBe(0.07);
+    view.overlay = {};
+    game.paused = true;
+    view.update(0, { x: 200, y: 100, width: 800, height: 1200 });
+    expect(vignette.alpha).toBe(0.07);
+    expect([vignette.x, vignette.y, vignette.width, vignette.height]).toEqual([200, 100, 800, 1200]);
+    expect(vignette.texture).toBe(texture);
+    game.paused = false;
+    view.update(0, viewport);
+    expect(vignette.alpha).toBe(0.035);
+    view.root.destroy({ children: true });
+    expect(texture.destroyed).toBe(true);
+  });
+
+  it("shades outside the union of build ranges without changing the usable area's background", () => {
+    const game = new Game(level2);
+    const view = new NetView(game);
+    view.overlay = { build: { kind: "place" } };
+    view.update(0.25, { x: 0, y: 0, width: 1400, height: 1000 });
+    expect(drawing(view["rangeBackground"])).toMatchObject([{ color: THEME.buildOutside }]);
+    expect(drawing(view["rangeArea"])).toMatchObject([{ color: THEME.background }]);
+    expect(view["rangeArea"].mask).toBe(view["rangeMask"]);
+    view.root.destroy({ children: true });
+  });
+});
+
 describe("dense net readability", () => {
   const viewport = { x: 0, y: 0, width: 1800, height: 1400 };
   function network() {
@@ -1098,6 +1141,34 @@ describe("delivery HUD", () => {
     }
   });
 
+  it("keeps delivery indicators unboxed while retaining their HUD interaction region", () => {
+    const width = vi.spyOn(Text.prototype, "width", "get").mockReturnValue(40);
+    const height = vi.spyOn(Text.prototype, "height", "get").mockReturnValue(14);
+    const bounds = vi.spyOn(Text.prototype, "getBounds").mockImplementation(function (this: Text) {
+      const bounds = new Bounds();
+      bounds.addFrame(this.x, this.y, this.x + 40, this.y + 14);
+      return bounds;
+    });
+    const { hud, view } = makeHud(new Game(endless));
+    try {
+      hud.layout(1200, 800);
+      hud.update(0, (point) => point);
+      const icons = hud["deliveryIcons"];
+      expect(icons.visible).toBe(true);
+      expect(hud.blocks({ x: icons.x, y: icons.y })).toBe(true);
+      const boxes = drawing(hud["backplates"]).flatMap((item) => item.path)
+        .filter((shape) => shape.action === "roundRect");
+      expect(boxes.some((shape) => shape.data[0] === icons.x - 7
+        && shape.data[1] === hud["stats"].y - 8)).toBe(false);
+    } finally {
+      hud.root.destroy({ children: true });
+      view.root.destroy({ children: true });
+      width.mockRestore();
+      height.mockRestore();
+      bounds.mockRestore();
+    }
+  });
+
   it("retains stable HUD graphics while updating hover, stock and changed text", () => {
     const width = vi.spyOn(Text.prototype, "width", "get").mockImplementation(function (this: Text) {
       return this.text.length * 7;
@@ -1992,6 +2063,110 @@ describe("build area", () => {
     view.root.destroy({ children: true });
   });
 
+  it.each([
+    { capacity: 1, radii: [300, 360, 420] },
+    { capacity: 7, radii: [360, 420] },
+    { capacity: 19, radii: [420] },
+  ])("previews future connection radii for capacity $capacity on hover and held presses", ({ capacity, radii }) => {
+    const game = new Game(level2);
+    game.sim.net.addPlace({ id: "upgradePreview", x: 1600, y: 1000, capacity, marking: [] });
+    const place = game.sim.net.places.get("upgradePreview")!;
+    const view = new NetView(game);
+    const controller = new Controller(game, view);
+    const viewport = { x: 0, y: 0, width: 2400, height: 1600 };
+    const previewRadii = () => drawing(view["overlayLayer"]).flatMap((item) => item.path)
+      .filter((shape) => shape.action === "circle" && shape.data[0] === place.x && shape.data[1] === place.y
+        && shape.data[2] >= 300).map((shape) => shape.data[2]);
+    const coins = game.coins;
+    controller.setBrush({ kind: "capacity" });
+    controller.move(place);
+    controller.sync();
+    view.update(0, viewport);
+    expect(previewRadii()).toEqual(radii);
+    expect(view["previewLabels"].children).toEqual([]);
+    const rings = drawing(view["overlayLayer"]).filter((item) => item.path.some((shape) =>
+      shape.action === "circle" && shape.data[0] === place.x && shape.data[1] === place.y && shape.data[2] >= 300));
+    expect(rings[0]).toMatchObject({ color: THEME.ink, width: 3 });
+    expect(rings.slice(1).every((item) => item.color === THEME.arc && item.width === 2)).toBe(true);
+    expect(controller.press(place)).toBe(true);
+    controller.sync();
+    view.update(0, viewport);
+    expect(previewRadii()).toEqual(radii);
+    expect(place.capacity).toBe(capacity);
+    expect(game.coins).toBe(coins);
+    controller.move({ x: 2200, y: 1400 });
+    controller.sync();
+    view.update(0, viewport);
+    expect(previewRadii()).toEqual([]);
+    controller.release({ x: 2200, y: 1400 });
+    expect(place.capacity).toBe(capacity);
+    expect(game.coins).toBe(coins);
+    controller.move(place);
+    controller.setBrush({ kind: "fire" });
+    controller.sync();
+    view.update(0, viewport);
+    expect(previewRadii()).toEqual([]);
+    view.root.destroy({ children: true });
+  });
+
+  it.each([{ capacity: 1, radius: 300 }, { capacity: 7, radius: 360 }, { capacity: 19, radius: 420 }])(
+    "shows the current place range in transition-build mode at capacity $capacity", ({ capacity, radius }) => {
+      const game = new Game(level2);
+      game.sim.net.addPlace({ id: "buildOrigin", x: 1600, y: 1000, capacity, marking: [] });
+      const place = game.sim.net.places.get("buildOrigin")!;
+      const view = new NetView(game);
+      const controller = new Controller(game, view);
+      controller.setBrush({ kind: "kit", kit: game.relayKit()! });
+      controller.move(place);
+      controller.sync();
+      view.update(0, { x: 0, y: 0, width: 2400, height: 1600 });
+      const radii = drawing(view["overlayLayer"]).flatMap((item) => item.path)
+        .filter((shape) => shape.action === "circle" && shape.data[0] === place.x && shape.data[1] === place.y
+          && shape.data[2] >= 300).map((shape) => shape.data[2]);
+      expect(radii).toEqual([radius]);
+      expect(view["previewLabels"].children).toEqual([]);
+      view.root.destroy({ children: true });
+    },
+  );
+
+  it("restricts highlighted build area to the selected endpoint's reach and refreshes it on selection and upgrades", () => {
+    const game = new Game(level2);
+    game.sim.net.addPlace({ id: "origin", x: 1600, y: 1000, capacity: 1, marking: [] });
+    const view = new NetView(game);
+    const controller = new Controller(game, view);
+    const viewport = { x: 0, y: 0, width: 2400, height: 1600 };
+    const circles = () => drawing(view["reachMask"]).flatMap((item) => item.path)
+      .filter((shape) => shape.action === "circle").map((shape) => shape.data.slice(0, 3));
+    controller.selectedPlace = "origin";
+    controller.sync();
+    view.update(0.25, viewport);
+    expect(view.overlay.build?.fromPlace).toBe("origin");
+    expect(view["reachableArea"].mask).toBe(view["reachMask"]);
+    expect(view["rangeArea"].mask).toBe(view["rangeMask"]);
+    expect(circles()).toEqual([[1600, 1000, 300]]);
+    expect(game.upgradeCapacity("origin")).toBe(true);
+    controller.sync();
+    view.update(0, viewport);
+    expect(circles()).toEqual([[1600, 1000, 360]]);
+    controller.selectedPlace = "pB";
+    controller.sync();
+    view.update(0, viewport);
+    expect(circles()).toEqual([[280, 520, 300]]);
+    controller.selectedPlace = undefined;
+    controller.setBrush({ kind: "kit", kit: game.relayKit()! });
+    controller.sync();
+    view.update(0, viewport);
+    expect(view["reachableArea"].mask).toBeUndefined();
+    expect(circles()).toEqual([]);
+    controller.selected = { tid: "sinkG", index: 0 };
+    const transition = game.sim.net.transitions.get("sinkG")!;
+    controller.sync();
+    view.update(0, viewport);
+    expect(view["reachableArea"].mask).toBe(view["reachMask"]);
+    expect(circles()).toEqual([[transition.x, transition.y, 300]]);
+    view.root.destroy({ children: true });
+  });
+
   it("updates connection rings and reachable targets from either selected endpoint after capacity upgrades", () => {
     const definition = structuredClone(level2);
     for (const place of definition.net.places) {
@@ -2037,7 +2212,7 @@ describe("build area", () => {
     const view = new NetView(game);
     view.overlay = { build: { kind: "transition" } };
     const viewport = { x: 0, y: 0, width: 2400, height: 1400 };
-    const mask = view.root.children[0].children[2] as Graphics;
+    const mask = view["rangeMask"];
     for (const range of [220, 264, 308]) {
       view.update(0.25, viewport);
       const circles = mask.context.instructions.flatMap((instruction) =>
@@ -2055,7 +2230,7 @@ describe("build area", () => {
     const game = new Game(level2);
     const view = new NetView(game);
     const viewport = { x: -300, y: -300, width: 1800, height: 1400 };
-    const collision = view.root.children[0].children[3] as Graphics;
+    const collision = view["collisionArea"];
     const circles = () => collision.context.instructions.flatMap((instruction) =>
       instruction.action === "fill" ? instruction.data.path.instructions : [])
       .filter((instruction) => instruction.action === "circle")
@@ -2145,7 +2320,7 @@ describe("build area", () => {
     const game = new Game(level2);
     const view = new NetView(game);
     const viewport = { x: -300, y: -300, width: 1800, height: 1400 };
-    const background = view.root.children[0];
+    const background = view["rangeLayer"];
     view.overlay = { build: { kind: "place" } };
     view.update(0.125, viewport);
     expect(background.visible).toBe(true);

@@ -1,10 +1,10 @@
-import { Container, Graphics, Text } from "pixi.js";
+import { BufferImageSource, Container, Graphics, Sprite, Text, Texture } from "pixi.js";
 import { total } from "../core/multiset";
 import { arcCount, Net, type Arc, type Port, type Transition } from "../core/net";
 import { buildRange, connectionRange, EXPLOSION_TIME, placementClearance, POWERUP_LIFETIME, RESOLVED_LINGER, STARTER_SOURCE_LIMIT_EPOCH, type GoalStatus, type NodeKind, type PowerupOffer } from "../game/game";
 import type { Game } from "../game/game";
 import type { Powerup } from "../game/powerups";
-import { placeRadius } from "../game/placeSize";
+import { PLACE_CAPACITIES, placeLevel, placeRadius } from "../game/placeSize";
 import {
   distanceToPolyline,
   lerp,
@@ -43,6 +43,24 @@ const REWARD_FLIGHT_TIME = 0.75;
 const BALANCE_TWEEN_TIME = 0.25;
 const STUBS_PER_CHUNK = 16;
 
+function createVignette(): Sprite {
+  const size = 128;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const radius = Math.hypot(2 * x / (size - 1) - 1, 2 * y / (size - 1) - 1) / Math.SQRT2;
+      const t = Math.max(0, Math.min(1, (radius - 0.15) / 0.85));
+      pixels[(y * size + x) * 4 + 3] = Math.round(255 * t * t * (3 - 2 * t));
+    }
+  }
+  const texture = new Texture({ source: new BufferImageSource({
+    resource: pixels, width: size, height: size, format: "rgba8unorm", scaleMode: "linear",
+  }) });
+  const sprite = new Sprite(texture);
+  sprite.once("destroyed", () => texture.destroy(true));
+  return sprite;
+}
+
 /** What a tap at some point of the world hits. */
 export type Pick =
   | { kind: "bomb"; id: string }
@@ -56,6 +74,7 @@ export type Pick =
 /** What the input controller wants shown on top of the net. */
 export interface Overlay {
   bombPreview?: boolean;
+  capacityPreview?: boolean;
   /** Pointer position in world coordinates, if known. */
   pointer?: Pt;
   /** Picks whose tap would have an effect or give feedback. */
@@ -150,9 +169,13 @@ export class NetView {
   overlay: Overlay = {};
   rewardTarget?: (choice: Powerup) => Pt;
   private readonly rangeLayer = new Container();
+  private readonly vignette = createVignette();
   private readonly rangeBackground = new Graphics();
   private readonly rangeArea = new Graphics();
   private readonly rangeMask = new Graphics();
+  private readonly reachableArea = new Container();
+  private readonly reachMask = new Graphics();
+  private reachKey = "";
   private readonly collisionArea = new Graphics();
   private rangeFade = 0;
   private rangeVersion = -1;
@@ -211,10 +234,13 @@ export class NetView {
     this.ghostLayer.alpha = GHOST_ALPHA;
     this.ghostLayer.addChild(this.removalBackground, this.ghostArcLayer, this.ghostPlaceLayer);
     this.rangeArea.mask = this.rangeMask;
-    this.rangeLayer.addChild(this.rangeBackground, this.rangeArea, this.rangeMask, this.collisionArea);
+    this.reachableArea.addChild(this.rangeArea, this.rangeMask);
+    this.rangeLayer.addChild(this.rangeBackground, this.reachableArea, this.reachMask, this.collisionArea);
     this.rangeLayer.visible = false;
+    const background = new Container();
+    background.addChild(this.rangeLayer, this.vignette);
     this.root.addChild(
-      this.rangeLayer,
+      background,
       this.ghostLayer,
       this.arcContainer,
       this.stubLayer,
@@ -276,6 +302,10 @@ export class NetView {
         .fill({ color: THEME.removal, alpha: 0.28 });
     }
     this.updateBuildArea(dt, viewport);
+    this.vignette.position.set(viewport.x, viewport.y);
+    this.vignette.width = viewport.width;
+    this.vignette.height = viewport.height;
+    this.vignette.alpha = this.game.paused || (this.overlay.removing && !this.game.complete) ? 0.07 : 0.035;
     this.drawPlaces();
     for (const n of this.transitions.values()) {
       const { w, h } = this.layouts.get(n.t.id)!.bar;
@@ -314,6 +344,20 @@ export class NetView {
     this.rangeLayer.visible = this.rangeFade > 0;
     if (!this.rangeLayer.visible) return;
     this.rangeLayer.alpha = this.rangeFade;
+    const build = this.overlay.build;
+    if (build) {
+      const net = this.game.sim.net;
+      const origin = build.fromPlace ? net.places.get(build.fromPlace)
+        : build.connection ? net.transitions.get(build.connection.tid) : undefined;
+      const radius = origin ? this.game.connectionRange(origin) : 0;
+      const key = origin ? `${origin.id}:${origin.x}:${origin.y}:${radius}` : "";
+      if (key !== this.reachKey) {
+        this.reachKey = key;
+        this.reachMask.clear();
+        if (origin) this.reachMask.circle(origin.x, origin.y, radius).fill(0xffffff);
+        this.reachableArea.mask = origin ? this.reachMask : null;
+      }
+    }
     const kind = this.overlay.build?.kind ?? this.rangeKind;
     if (this.rangeVersion !== this.game.sim.net.version || this.rangeKind !== kind) {
       this.rangeVersion = this.game.sim.net.version;
@@ -336,7 +380,7 @@ export class NetView {
     if (!previous || previous.x !== x || previous.y !== y || previous.width !== width || previous.height !== height) {
       this.rangeViewport = { ...viewport };
       this.rangeBackground.clear().rect(x, y, width, height).fill(THEME.buildOutside);
-      this.rangeArea.clear().rect(x, y, width, height).fill(0xffffff);
+      this.rangeArea.clear().rect(x, y, width, height).fill(THEME.background);
     }
   }
 
@@ -1123,6 +1167,21 @@ export class NetView {
     };
 
     const focusedPick = o.pressed ?? hover;
+    if ((o.capacityPreview || o.build?.kind === "transition") && focusedPick?.kind === "place"
+      && !this.game.complete && !this.game.paused) {
+      const place = net.places.get(focusedPick.id);
+      if (place && !place.ghost) {
+        const level = placeLevel(place.capacity);
+        const last = o.capacityPreview ? PLACE_CAPACITIES.length - 1 : level;
+        for (let next = level; next <= last; next++) {
+          const current = next === level;
+          const radius = connectionRange({ ...place, capacity: PLACE_CAPACITIES[next] });
+          const color = current ? THEME.ink : THEME.arc;
+          g.circle(place.x, place.y, radius).stroke({ width: current ? 3 : 2, color,
+            alpha: current ? 0.85 : next === level + 1 ? 0.8 : 0.45 });
+        }
+      }
+    }
     const focused = !this.game.complete && (focusedPick?.kind === "place" || focusedPick?.kind === "transition"
       ? focusedPick.id : focusedPick?.kind === "port" ? focusedPick.tid : (selectedPlace && selectedPlace.id) || selectedTransition?.id);
     const focusedNode = focused && (net.places.get(focused) ?? net.transitions.get(focused));

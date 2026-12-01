@@ -63,6 +63,9 @@ Completed goals are checked off and disappear.
   Transitions and capacity-1 places have the base `BUILD_RANGE` of 220.
   Each place capacity level adds one fifth of that base: capacity 7 reaches 264, and capacity 19 reaches 308, including pre-upgraded starting places.
   Capacity upgrades immediately update placement rules, the range overlay and camera bounds.
+  With the capacity tool selected, hovering or holding a place previews the connection ranges of every higher capacity level (360 and 420 at level 1, or 420 at level 2).
+  Hovering a place in transition-build or capacity-upgrade mode also shows its current connection range as a thicker, darker ring; future upgrade rings are thinner and lighter, with no text labels.
+  A held capacity upgrade commits only on release over the same place; dragging off or cancelling aborts without spending.
 - Arc reach is determined by the connected place's capacity level: 300, 360 or 420 units between centers, increasing by one fifth of the original 300-unit range per level.
   Wiring works identically when selecting either endpoint; newly built one-token places retain the 300-unit limit.
   Only selected places display their upgraded reach.
@@ -134,6 +137,7 @@ Completed goals are checked off and disappear.
   Wheel and two-pointer pinch gestures zoom around the pointer or pinch midpoint.
   Zoom-out reaches one quarter of the initial framing scale without changing the starting view.
 - The world renders across the screen; compact HUD backplates protect text and controls, and those areas do not pass taps through to the net.
+  The bouncing delivery-color indicators have no background box but retain their HUD interaction area.
   Mouse hover highlights actionable targets and changes the cursor; empty draggable space uses a grab cursor.
 - The camera center stays within the live nodes' bounds expanded by each node's build range.
   Selecting construction tools, places or connectors never automatically scrolls the camera.
@@ -377,6 +381,7 @@ Picking, HUD blocking regions, resource animations and collected-reward destinat
   Connector arrows retain input/output semantics regardless of their physical side.
   Remaining balance boxes tween to their new positions over 0.25 seconds on side changes and consumption, retaining animation state across net rebuilds.
 - The warm off-white background has an extremely subtle soft rose tint.
+  A faint, viewport-fixed vignette darkens the edges and becomes slightly stronger while deleting or paused.
 - Sink deaths briefly tint the entire screen in the sink's token color, in both survival and endless modes.
   A single low-opacity flash fades over 0.22 seconds, including while the failure popup is open.
   Hearts use a darker red and removal crosses a browner red, distinct from red tokens.
@@ -399,7 +404,9 @@ Picking, HUD blocking regions, resource animations and collected-reward destinat
   Dashed highlights pulse softly, the selected one more strongly, with a line to the pointer; hit tolerance is unchanged.
 - Deletion mode gives the background a subtle tint matching the brown-red removal cross, with a stronger outline around a held deletion target.
 - Ghosts are drawn at 30% opacity.
-- Build brushes show the union of build ranges in white against a grey background, with blocked clearance areas around all nodes greyed out for the selected node kind. The overlay fades in and out over 250 ms and previews the node under the pointer, red if it cannot go there.
+- Build brushes keep the union of build ranges warm off-white against a slightly darker grey outside, with blocked clearance areas around all nodes greyed out for the selected node kind.
+  When building from a selected place or transition port, the highlighted area is also clipped to that endpoint's connection range.
+  The overlay fades in and out over 250 ms and previews the node under the pointer, red if it cannot go there.
   When wiring from a place, plugs whose transitions cannot connect are dimmed instead of pulsing or highlighting on hover.
   Transition bodies show one small bar per successful player-applied time upgrade, including free upgrades but not pre-existing automation.
 - A ring shows the connection range around the selected plug's transition or selected place, and around a node preview while building.

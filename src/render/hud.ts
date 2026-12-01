@@ -669,7 +669,6 @@ export class Hud {
       const rect = new Rectangle(this.deliveryIcons.x - 7, this.stats.y - 8,
         this.deliveryIconWidth() + 4, this.stats.height + 16);
       this.regions.push(rect);
-      this.backplates.roundRect(rect.x, rect.y, rect.width, rect.height, 7).fill({ color: THEME.background, alpha: 0.94 });
     }
     if (this.toolbar.visible) {
       for (const tool of this.tools) {

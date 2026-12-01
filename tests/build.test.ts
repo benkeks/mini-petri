@@ -335,6 +335,35 @@ describe("controller", () => {
     expect(controller.brush.kind).toBe("remove");
   });
 
+  it("previews capacity upgrades until release on the original place, allowing aborts", () => {
+    const { game, controller, view, press, release } = setup();
+    const place = game.sim.net.places.get("pR")!;
+    const capacity = place.capacity;
+    const otherCapacity = game.sim.net.places.get("pB")!.capacity;
+    const coins = game.coins;
+    controller.setBrush({ kind: "capacity" });
+    expect(press({ kind: "place", id: place.id })).toBe(true);
+    controller.sync();
+    expect(view.overlay.capacityPreview).toBe(true);
+    expect(view.overlay.pressed).toEqual({ kind: "place", id: place.id });
+    expect(place.capacity).toBe(capacity);
+    expect(game.coins).toBe(coins);
+    release({ kind: "place", id: "pB" });
+    expect(place.capacity).toBe(capacity);
+    expect(game.sim.net.places.get("pB")!.capacity).toBe(otherCapacity);
+    expect(game.coins).toBe(coins);
+    press({ kind: "place", id: place.id });
+    controller.cancelPress();
+    release({ kind: "place", id: place.id });
+    expect(place.capacity).toBe(capacity);
+    expect(game.coins).toBe(coins);
+    press({ kind: "place", id: place.id });
+    release({ kind: "place", id: place.id });
+    expect(place.capacity).toBe(19);
+    expect(game.coins).toBe(coins - 5);
+    expect(controller.brush.kind).toBe("fire");
+  });
+
   it("leaves empty-space deletion presses available for camera panning", () => {
     const { controller, press, release, denied } = setup();
     controller.setBrush({ kind: "remove" });

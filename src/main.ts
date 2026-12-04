@@ -13,6 +13,7 @@ import { StatisticsScreen } from "./render/statistics";
 import { SessionPicker } from "./render/sessions";
 import { THEME } from "./render/style";
 import { uiScale } from "./render/uiScale";
+import { setupUpdates } from "./pwa";
 import "./render/statistics.css";
 
 const STEP = 1 / 60;
@@ -53,6 +54,7 @@ async function main(): Promise<void> {
   const hud = new Hud(game, controller, {
     showStatistics: () => showStatistics(),
     showAbout: () => showAbout(),
+    updateApp: () => { void applyUpdate(); },
     toggleFullscreen: smartphone ? () => { void toggleFullscreen(); } : undefined,
     restart: (save) => restart(save),
     requestRestart: () => requestRestart(),
@@ -187,12 +189,15 @@ async function main(): Promise<void> {
     },
   );
 
-  function saveSession(): void {
-    if (!saves || !sessionId || sessions.open) return;
+  function saveSession(): boolean {
+    if (sessions.open) return true;
+    if (!saves || !sessionId) return false;
     try {
       saves.save(sessionId, game, captureThumbnail());
+      return true;
     } catch (error) {
       storageError("Could not save the session.", error);
+      return false;
     }
   }
 
@@ -325,6 +330,18 @@ async function main(): Promise<void> {
   app.renderer.on("resize", () => layout());
   layout(true);
   initializeSessions();
+  const applyUpdate = setupUpdates({
+    available: () => hud.setUpdateAvailable(),
+    beforeReload: () => {
+      if (saveSession()) return true;
+      hud.showNotice("Could not save before updating. Update postponed to protect this session.");
+      return false;
+    },
+    error: (message, error) => {
+      console.error(message, error);
+      hud.showNotice(message);
+    },
+  });
   window.setInterval(saveSession, 60_000);
   window.addEventListener("pagehide", saveSession);
   document.addEventListener("visibilitychange", () => { if (document.hidden) saveSession(); });

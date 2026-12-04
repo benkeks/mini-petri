@@ -28,6 +28,7 @@ export interface HudActions {
   toggleFullscreen?(): void;
   showStatistics?(): void;
   showAbout?(): void;
+  updateApp?(): void;
   restart(save?: boolean): boolean | void;
   requestRestart(): void;
   togglePause(): void;
@@ -174,6 +175,8 @@ export class Hud {
   private readonly restart: Text;
   private readonly skip: Text;
   private readonly about: Text;
+  private readonly appUpdate: Text;
+  private updateAvailable = false;
   private readonly fullscreen?: Text;
   private readonly menuButton = new Graphics();
   private readonly fullscreenIcon = new Graphics();
@@ -286,6 +289,8 @@ export class Hud {
     this.skip.label = "meta-endless";
     this.about = new Text({ text: "ABOUT", style: { ...style, fontSize: 15, fontWeight: "bold" } });
     this.about.label = "meta-about";
+    this.appUpdate = new Text({ text: "UPDATE GAME", style: { ...style, fontSize: 15, fontWeight: "bold" } });
+    this.appUpdate.label = "meta-update";
     const toggleFullscreen = actions.toggleFullscreen;
     if (toggleFullscreen) {
       this.fullscreen = new Text({ text: "FULLSCREEN", style: { ...style, fontSize: 15, fontWeight: "bold" } });
@@ -325,6 +330,7 @@ export class Hud {
     this.pause.on("pointertap", () => { this.closeMenu(); actions.togglePause(); });
     this.skip.on("pointertap", () => this.showEndlessConfirmation());
     this.about.on("pointertap", () => { this.closeMenu(); actions.showAbout?.(); });
+    this.appUpdate.on("pointertap", () => { this.closeMenu(); actions.updateApp?.(); });
     this.hint = new Text({
       text: "",
       style: { ...style, fontSize: 13, fill: 0x6e685e, wordWrap: true, wordWrapWidth: 600, align: "center" },
@@ -453,6 +459,7 @@ export class Hud {
       this.restart,
       this.skip,
       this.about,
+      this.appUpdate,
       this.fullscreenIcon,
       this.menuButton,
       this.pauseShade,
@@ -506,6 +513,11 @@ export class Hud {
     this.drawNavigationIcons();
   }
 
+  setUpdateAvailable(): void {
+    this.updateAvailable = true;
+    this.updateNavigationVisibility();
+  }
+
   closeMenu(): boolean {
     if (!this.menuOpen) return false;
     this.menuOpen = false;
@@ -528,6 +540,7 @@ export class Hud {
     this.skip.visible = (!compact || this.menuOpen) && this.game.survival && !this.game.complete;
     this.restart.visible = !compact || this.menuOpen;
     this.about.visible = !!this.actions.showAbout && (!compact || this.menuOpen);
+    this.appUpdate.visible = this.updateAvailable && !!this.actions.updateApp;
   }
 
   private drawNavigationIcons(): void {
@@ -558,7 +571,7 @@ export class Hud {
   }
 
   private metaControls(): Text[] {
-    return [...(this.fullscreen ? [this.fullscreen] : []), this.pause, this.skip, this.restart, this.about];
+    return [...(this.fullscreen ? [this.fullscreen] : []), this.pause, this.skip, this.restart, this.about, this.appUpdate];
   }
 
   showRestartConfirmation(): void {
@@ -742,7 +755,7 @@ export class Hud {
   private navigationKey(): string {
     return [this.title.visible ? this.title.width : 0, this.statsWidth(), this.deliveryIconWidth(), this.metaWidth(),
       this.fullscreen?.text, this.pause.text, this.pause.visible, this.skip.text, this.skip.visible,
-      this.compactNavigation(), this.menuOpen].join(":");
+      this.compactNavigation(), this.menuOpen, this.appUpdate.visible].join(":");
   }
 
   private timeSlotWidth(): number {

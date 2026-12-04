@@ -122,4 +122,11 @@ LocalStorage is specific to the browser origin and device, has limited capacity,
 [`vite.config.ts`](../vite.config.ts) configures `vite-plugin-pwa`, the generated manifest and service worker.
 The manifest requests fullscreen display with either orientation; actual support and rotation behavior depend on the browser, platform and device orientation preference.
 The production service worker precaches application assets, including scripts, styles and fonts.
+The application registers it through `virtual:pwa-register` in prompt mode.
+It checks for new builds on registration, every five minutes while visible, when returning to the app and when reconnecting.
+Once a new version is ready, an UPDATE GAME button appears in the HUD, including outside the collapsed mobile menu.
+Updates do not reload an active game without a click.
+The button saves the current session before activating the waiting worker and again before reloading; a save failure postpones the update.
+An update activated in another tab also waits for a click before this tab reloads.
+Installed copies predating this update flow may first need all game tabs and the installed app closed and reopened to activate this release.
 Test installation and offline behavior using a production build served over HTTPS or localhost rather than relying on the development server.

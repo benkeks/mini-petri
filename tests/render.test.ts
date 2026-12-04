@@ -1696,6 +1696,27 @@ describe("toolbar layout", () => {
       view.root.destroy({ children: true });
     });
 
+    it("offers an available game update without hiding it in the compact portrait menu", () => {
+      const game = new Game(endless);
+      game.setPortrait(true);
+      const view = new NetView(game);
+      const updateApp = vi.fn();
+      const hud = new Hud(game, new Controller(game, view), {
+        toggleFullscreen: () => {}, updateApp,
+        restart: () => {}, requestRestart: () => {}, togglePause: () => {},
+        selectBrush: () => {}, focusSink: () => {},
+      });
+      const button = hud.root.getChildByLabel("meta-update", true)!;
+      expect(button.visible).toBe(false);
+      hud.setUpdateAvailable();
+      expect(button.visible).toBe(true);
+      expect(hud.root.getChildByLabel("meta-about", true)!.visible).toBe(false);
+      button.emit("pointertap", new FederatedPointerEvent(new EventBoundary(hud.root)));
+      expect(updateApp).toHaveBeenCalledOnce();
+      hud.root.destroy({ children: true });
+      view.root.destroy({ children: true });
+    });
+
     it("keeps portrait desktop meta controls visible", () => {
       const game = new Game(endless);
       game.setPortrait(true);

@@ -2,9 +2,10 @@
 
 A small Mini Metro-style browser and smartphone game built on colored Petri nets (TypeScript + PixiJS v8).
 
-[![Play Mini Petri](docs/animatedscreenshot.gif)](https://benkeks.github.io/mini-petri/)
+[![Play Mini Petri](docs/animatedscreenshot2-2.5mb.gif)](https://benkeks.itch.io/minipetri)
 
-Play current development version: <https://benkeks.github.io/mini-petri/>
+- Play current development version: <https://benkeks.github.io/mini-petri/>
+- itch.io Page: <https://benkeks.itch.io/minipetri>
 
 ## How to play
 

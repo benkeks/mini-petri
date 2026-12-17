@@ -15,6 +15,16 @@ npm run preview # serve the production build locally
 Vite builds the TypeScript and PixiJS application into `dist/`.
 Asset paths are relative so deployment under a subpath, such as a GitHub Pages project site, works.
 
+## Publishing to itch.io
+
+The [itch.io workflow](../.github/workflows/release.yml) runs when a GitHub release is published or when manually started from the Actions tab.
+It installs locked dependencies with `npm ci`, runs the tests and production build, then uploads `dist/` to [benkeks/minipetri](https://benkeks.itch.io/minipetri) on the `html5` channel using Butler.
+Published releases use their tag as the itch.io build version; manual runs use the selected commit SHA.
+
+Add a repository Actions secret named `BUTLER_CREDENTIALS` containing an [itch.io API key](https://itch.io/user/settings/api-keys) for an account with permission to upload to this game.
+On the itch.io project's edit page, set the game kind to HTML and mark the uploaded `html5` build as playable in the browser.
+The GitHub Pages workflow remains separate and continues deploying pushes to `main`.
+
 ## Code layout
 
 - [`src/core`](../src/core) implements the Petri-net structure, token binding and simulation.

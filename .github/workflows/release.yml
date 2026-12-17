@@ -1,0 +1,50 @@
+name: Deploy to itch.io
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: itch
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: itch-build
+          path: dist/
+          if-no-files-found: error
+          retention-days: 2
+
+  deploy:
+    name: Upload to itch.io
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: itch-build
+          path: build/minipetri
+      - uses: manleydev/butler-publish-itchio-action@v1.2.0
+        env:
+          BUTLER_CREDENTIALS: ${{ secrets.BUTLER_CREDENTIALS }}
+          CHANNEL: html5
+          PACKAGE: build/minipetri
+          VERSION: ${{ github.event.release.tag_name || github.sha }}
+          ITCH_USER: benkeks
+          ITCH_GAME: minipetri
